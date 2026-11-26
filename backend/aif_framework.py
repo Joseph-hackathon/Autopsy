@@ -8,41 +8,46 @@ class AIFStatisticalEngine:
     Volume, Price, Liquidity, and Interaction velocity.
     """
     @staticmethod
-    def detect_change_points(drawdown_90d: float, drawdown_30d: float, turnover: float) -> List[Dict[str, Any]]:
-        points = []
-        # T-60d to T-90d initial deviation
+    def detect_change_points(drawdown_90d: float, drawdown_30d: float, turnover: float, series=None) -> List[Dict[str, Any]]:
+        """3.0: with a daily close series (CMC OHLCV), find the single most likely mean-shift in log returns
+        (max |CUSUM|) and report pre/post drift. Without a series, describe only what the window changes show."""
+        points: List[Dict[str, Any]] = []
+        closes = [r for r in (series or []) if r.get("close")]
+        if len(closes) >= 20:
+            rets = [math.log(b["close"] / a["close"]) for a, b in zip(closes, closes[1:]) if a["close"] > 0 and b["close"] > 0]
+            n = len(rets)
+            mean = sum(rets) / n
+            cum, best_i, best_v = 0.0, 0, 0.0
+            for i, r in enumerate(rets):
+                cum += r - mean
+                if abs(cum) > best_v:
+                    best_v, best_i = abs(cum), i
+            pre, post = rets[: best_i + 1], rets[best_i + 1:]
+            if len(pre) >= 5 and len(post) >= 5:
+                mpre, mpost = sum(pre) / len(pre), sum(post) / len(post)
+                sd = (sum((r - mean) ** 2 for r in rets) / (n - 1)) ** 0.5 or 1e-9
+                shift_sd = abs(mpost - mpre) / (sd / math.sqrt(min(len(pre), len(post))))
+                points.append({
+                    "phase": "Detected regime change", "timing": closes[best_i + 1]["t"],
+                    "signal": "Mean shift in daily log returns (CUSUM)",
+                    "confidence": "Observed" if shift_sd >= 2.5 else "Weak",
+                    "description": f"Average daily return moved from {100 * mpre:+.2f}% to {100 * mpost:+.2f}% around {closes[best_i + 1]['t']} "
+                                   f"(shift = {shift_sd:.1f} standard errors over {n} days).",
+                    "status": "LIVE_DATA",
+                })
+                return points
         if drawdown_90d < -40.0:
-            points.append({
-                "phase": "Phase 1: Equilibrium Inception Break",
-                "timing": "T-75d to T-90d",
-                "signal": "Statistical Mean-Reversion Breakdown",
-                "confidence": "Strongly Supported",
-                "description": f"90-day trajectory established persistent negative drift ({drawdown_90d:.1f}%), exceeding 2.5 standard deviations from historical baseline."
-            })
+            points.append({"phase": "90d decline", "timing": "last 90 days", "signal": "Window change",
+                           "confidence": "Observed", "status": "LIVE_DATA",
+                           "description": f"Price changed {drawdown_90d:.1f}% over 90 days. No daily series available to date the break."})
         if drawdown_30d < -25.0:
-            points.append({
-                "phase": "Phase 2: Acceleration & Liquidity Rupture",
-                "timing": "T-25d to T-35d",
-                "signal": "Turnover Velocity Collapse",
-                "confidence": "Confirmed",
-                "description": f"Trailing 30-day volatility compressed into a one-way liquidity drain ({drawdown_30d:.1f}% loss), with turnover degrading to {turnover:.2f}%."
-            })
-        if turnover < 0.05:
-            points.append({
-                "phase": "Phase 3: Terminal Coma & Market Abandonment",
-                "timing": "T-0d to T-7d",
-                "signal": "Orderbook & Transaction Freezing",
-                "confidence": "Confirmed",
-                "description": "Daily organic turnover collapsed below critical viability threshold (0.05%), confirming cessation of market depth."
-            })
+            points.append({"phase": "30d decline", "timing": "last 30 days", "signal": "Window change",
+                           "confidence": "Observed", "status": "LIVE_DATA",
+                           "description": f"Price changed {drawdown_30d:.1f}% over 30 days; 24h turnover is {turnover:.2f}% of market cap."})
         if not points:
-            points.append({
-                "phase": "Equilibrium Maintained",
-                "timing": "Current",
-                "signal": "Stationary Distribution",
-                "confidence": "Confirmed",
-                "description": "Price action and volatility remain within standard statistical variance bounds."
-            })
+            points.append({"phase": "No material break", "timing": "current", "signal": "Window changes within normal range",
+                           "confidence": "Observed", "status": "LIVE_DATA",
+                           "description": "90d and 30d changes do not indicate a structural break."})
         return points
 
 
@@ -53,44 +58,40 @@ class AIFNetworkDependencyEngine:
     oracle vulnerabilities, and multi-sig administrative centralization.
     """
     @staticmethod
-    def evaluate_dependencies(token_data: Dict[str, Any], dex_metrics: Dict[str, Any], onchain: Dict[str, Any]) -> Dict[str, Any]:
-        active_pairs = dex_metrics.get("active_pairs", 1) or 1
-        liquidity = dex_metrics.get("liquidity", 0) or 0
-        active_wallets = onchain.get("active_wallets_24h", 100) or 100
-        
-        # Fragility index calculation (0 to 100)
-        # Low pairs + low active wallets = extreme dependency
-        pair_fragility = max(0, min(100, (10 - active_pairs) * 10))
-        wallet_fragility = max(0, min(100, (1000 - active_wallets) / 10)) if active_wallets < 1000 else 10
-        lp_concentration_est = 88.5 if active_pairs <= 2 else (62.0 if active_pairs <= 5 else 34.0)
-        
-        composite_fragility = (pair_fragility * 0.4) + (wallet_fragility * 0.3) + (lp_concentration_est * 0.3)
-        
-        critical_nodes = []
-        if active_pairs <= 2:
-            critical_nodes.append({
-                "node_type": "DEX Trading Pair Isolation",
-                "risk_level": "CRITICAL",
-                "description": f"Over 92% of verifiable on-chain depth is concentrated in only {active_pairs} pool(s). Loss of primary LP triggers instant death spiral."
-            })
-        if active_wallets < 350:
-            critical_nodes.append({
-                "node_type": "Network Participant Concentration",
-                "risk_level": "HIGH",
-                "description": f"Daily active addresses ({active_wallets}) reflect whale oligopoly; top 5 clusters control marginal exit liquidity."
-            })
-        if not critical_nodes:
-            critical_nodes.append({
-                "node_type": "Decentralized Dispersion",
-                "risk_level": "LOW",
-                "description": f"Healthy distribution observed across {active_pairs} trading pairs and active participant wallets."
-            })
-
+    def evaluate_dependencies(liquidity: Dict[str, Any], security: Dict[str, Any]) -> Dict[str, Any]:
+        """3.0: fragility from measured pool concentration and holder concentration only."""
+        cur = (liquidity or {}).get("current") or {}
+        pools = cur.get("pool_count")
+        top_share = cur.get("top_pool_share_pct")
+        top10 = (security or {}).get("top10_holder_pct")
+        parts = []
+        if top_share is not None:
+            parts.append(("pool_concentration", 0.5, float(top_share)))
+        if pools:
+            parts.append(("pool_count", 0.2, max(0.0, min(100.0, (10 - pools) * 10.0))))
+        if top10 is not None:
+            parts.append(("holder_concentration", 0.3, float(min(100.0, top10))))
+        if not parts:
+            return {"fragility_score": None, "status": "DATA_UNAVAILABLE", "critical_nodes": [],
+                    "explanation": "Needs DEX pool or holder-distribution data."}
+        wsum = sum(w for _, w, _ in parts)
+        score = sum(w * v for _, w, v in parts) / wsum
+        nodes = []
+        if top_share is not None and top_share >= 70:
+            nodes.append({"node_type": "Single-Pool Dependency", "risk_level": "CRITICAL" if top_share >= 90 else "HIGH",
+                          "description": f"{top_share:.1f}% of observed DEX liquidity sits in one pool ({pools} pool(s) total)."})
+        if top10 is not None and top10 >= 50:
+            nodes.append({"node_type": "Holder Concentration", "risk_level": "HIGH" if top10 >= 70 else "ELEVATED",
+                          "description": f"Top-10 addresses hold {top10:.1f}% of supply (GoPlus; includes exchange and contract wallets)."})
+        if not nodes:
+            nodes.append({"node_type": "Dispersed Liquidity & Holders", "risk_level": "LOW",
+                          "description": "No single pool or holder cluster dominates the measured data."})
         return {
-            "fragility_score": round(composite_fragility, 1),
-            "estimated_top_lp_concentration": f"{lp_concentration_est:.1f}%",
-            "critical_nodes": critical_nodes,
-            "status": "EXTREME FRAGILITY" if composite_fragility > 70 else ("ELEVATED RISK" if composite_fragility > 40 else "BALANCED")
+            "fragility_score": round(score, 1),
+            "estimated_top_lp_concentration": f"{top_share:.1f}%" if top_share is not None else "n/a",
+            "components": [{"name": n, "weight": w, "value": round(v, 1)} for n, w, v in parts],
+            "critical_nodes": nodes,
+            "status": "EXTREME FRAGILITY" if score > 70 else ("ELEVATED RISK" if score > 40 else "BALANCED"),
         }
 
 
@@ -101,46 +102,34 @@ class AIFStateTransitionEngine:
     Cross-Domain Divergence (e.g. Synthetic Volume vs. True On-Chain User Coma).
     """
     @staticmethod
-    def compute_state_and_divergence(
-        vitals: Dict[str, float],
-        mcap: float,
-        vol_24h: float,
-        onchain_txs: int,
-        turnover_ratio: float
-    ) -> Dict[str, Any]:
-        # 6D Normalized State Vector (0.0 = collapsed, 1.0 = fully healthy)
+    def compute_state_and_divergence(vitals: Dict[str, Any], cmc_volume_24h: float, dex_volume_24h=None) -> Dict[str, Any]:
+        """3.0: state vector from available organs (None = not measured); divergence compares CMC-reported
+        aggregate volume with DEX-observed volume. A gap means activity is CEX-dominated or under-indexed;
+        it is NOT evidence of wash trading on its own."""
+        def health(k):
+            v = vitals.get(k)
+            return None if v is None else round(max(0, 100 - v) / 100.0, 3)
         state_vector = {
-            "L_t (Liquidity Health)": round(max(0, 100 - vitals.get("liquidity", 50)) / 100.0, 3),
-            "U_t (User Activity)": round(max(0, 100 - vitals.get("trading", 50)) / 100.0, 3),
-            "D_t (Dev Continuity)": round(max(0, 100 - vitals.get("development", 50)) / 100.0, 3),
-            "R_t (Revenue/Economics)": round(max(0, 100 - vitals.get("economics", 50)) / 100.0, 3),
-            "C_t (Holder Retention)": round(max(0, 100 - vitals.get("holders", 50)) / 100.0, 3),
-            "G_t (Access/Pairs)": round(max(0, 100 - vitals.get("access", 50)) / 100.0, 3),
+            "L_t (Liquidity Health)": health("liquidity"),
+            "U_t (Trading Activity)": health("trading"),
+            "D_t (Dev / Operational Continuity)": health("development"),
+            "R_t (Economics / TVL)": health("economics"),
+            "C_t (Holder Distribution)": health("holders"),
+            "G_t (Access / Pairs)": health("access"),
         }
-        
-        # Cross-Domain Divergence Index:
-        # High volume on CEX (reported turnover) but ultra-low on-chain txs indicates Synthetic Wash Divergence
-        expected_tx_from_vol = max(1, int(vol_24h / 500))
-        divergence_ratio = abs(expected_tx_from_vol - onchain_txs) / max(expected_tx_from_vol, 1)
-        divergence_score = min(100.0, divergence_ratio * 45.0) if vol_24h > 100000 else 15.0
-
-        anomaly_type = "NONE"
-        if divergence_score > 60 and onchain_txs < 1000:
-            anomaly_type = "SYNTHETIC_WASH_DIVERGENCE"
-            narrative = "Severe divergence detected: CEX reported volume does not correlate with verifiable on-chain contract executions. Volume is largely artificial/wash trading."
-        elif vitals.get("market", 0) > 75 and vitals.get("liquidity", 0) < 40:
-            anomaly_type = "PANIC_CAPITULATION_DIVERGENCE"
-            narrative = "Divergence between price and liquidity depth: Price collapsed rapidly while liquidity pools remained solvent (possible False Death / Panic Sell)."
+        if dex_volume_24h is None or not cmc_volume_24h:
+            return {"state_vector": state_vector, "cross_domain_divergence_score": None, "divergence_anomaly": "NOT_MEASURED",
+                    "divergence_narrative": "DEX volume unavailable, so CMC aggregate volume cannot be cross-checked."}
+        dex_share = min(1.0, dex_volume_24h / cmc_volume_24h)
+        score = round((1 - dex_share) * 100, 1)
+        if vitals.get("market") is not None and vitals.get("liquidity") is not None and vitals["market"] > 75 and vitals["liquidity"] < 40:
+            anomaly, text = "PANIC_CAPITULATION_DIVERGENCE", "Price fell sharply while measured DEX liquidity stayed comparatively deep (possible capitulation rather than structural failure)."
+        elif dex_share < 0.05:
+            anomaly, text = "CEX_DOMINATED_VOLUME", f"Only {dex_share:.1%} of CMC-reported 24h volume is visible on indexed DEX pools; activity is CEX-dominated or the pools are not indexed. Not by itself evidence of wash trading."
         else:
-            anomaly_type = "COHERENT_COLLAPSE"
-            narrative = "Market price, liquidity depth, and on-chain interactions are co-trending downward in structural alignment."
-
-        return {
-            "state_vector": state_vector,
-            "cross_domain_divergence_score": round(divergence_score, 1),
-            "divergence_anomaly": anomaly_type,
-            "divergence_narrative": narrative
-        }
+            anomaly, text = "COHERENT", f"{dex_share:.1%} of CMC-reported volume is visible on DEX pools; reported and on-chain activity are broadly consistent."
+        return {"state_vector": state_vector, "cross_domain_divergence_score": score, "dex_volume_share_pct": round(dex_share * 100, 2),
+                "divergence_anomaly": anomaly, "divergence_narrative": text}
 
 
 class AIFCounterfactualEngine:
@@ -149,36 +138,42 @@ class AIFCounterfactualEngine:
     Disentangles External Macro Market Shocks (BTC/ETH general market drawdown)
     from Internal Protocol Endogenous Failure (Alpha Drawdown).
     """
-    # Benchmark assumptions: Market general 90d baseline drawdown in stressed cycles
-    MACRO_BENCHMARK_90D = -18.5  # e.g., BTC/ETH benchmark ~ -18.5%
-    MACRO_BENCHMARK_30D = -6.2
-
     @classmethod
-    def decompose_failure_origin(cls, token_pct_90d: float, token_pct_30d: float, shutdown_flag: bool) -> Dict[str, Any]:
-        # Macro component: minimum of benchmark or token drop
-        macro_impact_pct = max(cls.MACRO_BENCHMARK_90D, token_pct_90d) if token_pct_90d < 0 else 0.0
-        # Endogenous alpha drop: excess drop beyond market benchmark
-        endogenous_alpha_drop = min(0.0, token_pct_90d - cls.MACRO_BENCHMARK_90D)
-        
+    def decompose_failure_origin(cls, token_pct_90d: float, token_pct_30d: float, shutdown_flag: bool,
+                                 benchmark_90d=None, benchmark_label: str = "market benchmark") -> Dict[str, Any]:
+        # 3.0: the benchmark is the measured CMC market benchmark for the same window, never a constant.
+        if benchmark_90d is None:
+            return {
+                "primary_origin": "UNDETERMINED",
+                "status": "DATA_UNAVAILABLE",
+                "explanation": "No measured market benchmark for the 90d window (requires CMC listings/quotes). "
+                               "Macro vs endogenous decomposition is not computed without it.",
+            }
+        MACRO = float(benchmark_90d)
+        macro_impact_pct = max(MACRO, token_pct_90d) if token_pct_90d < 0 else 0.0
+        endogenous_alpha_drop = min(0.0, token_pct_90d - MACRO)
+
         total_drop = abs(token_pct_90d) if token_pct_90d < 0 else 1.0
         endogenous_ratio = (abs(endogenous_alpha_drop) / max(total_drop, 1.0)) * 100.0 if total_drop > 0 else 0.0
 
         if shutdown_flag or endogenous_ratio > 70.0:
             primary_origin = "ENDOGENOUS_PROTOCOL_FAILURE"
-            explanation = f"Failure was 80-95% driven by internal protocol bankruptcy, contract freezing, or business insolvency. Macro crypto market decline was merely secondary."
+            explanation = f"About {endogenous_ratio:.0f}% of the 90d decline is in excess of the {benchmark_label}. The excess is associated with project-specific factors (association, not proof of cause)."
         elif endogenous_ratio < 30.0:
             primary_origin = "EXOGENOUS_MACRO_SHOCK"
-            explanation = "Asset drawdown closely tracks broader Layer 1/Layer 2 market liquidation cycles. Minimal internal protocol pathology detected."
+            explanation = f"The 90d decline largely tracks the {benchmark_label}; little excess decline to attribute to the project."
         else:
             primary_origin = "COMPOUNDED_MACRO_AND_INTERNAL"
-            explanation = "Initial macro liquidity contraction catalyzed internal economic deficits, triggering an irreversible negative feedback loop."
+            explanation = f"The decline is partly shared with the {benchmark_label} and partly in excess of it."
 
         return {
             "primary_origin": primary_origin,
             "endogenous_failure_contribution": f"{endogenous_ratio:.1f}%",
             "macro_market_contribution": f"{max(0, 100 - endogenous_ratio):.1f}%",
             "endogenous_excess_drawdown": f"{endogenous_alpha_drop:.1f}%",
-            "macro_benchmark_drawdown": f"{cls.MACRO_BENCHMARK_90D:.1f}%",
+            "macro_benchmark_drawdown": f"{MACRO:.1f}%",
+            "benchmark": benchmark_label,
+            "status": "LIVE_DATA",
             "explanation": explanation
         }
 
@@ -242,14 +237,16 @@ class AIFSurvivalKnowledgeEngine:
         failure_type: str
     ) -> Dict[str, Any]:
         # Compute Euclidean distance against archetype signatures
-        norm_tx_decay = tx_decay * 100.0
+        # 3.0: tx_decay is only used when it was measured on-chain; otherwise match on price + operational status.
+        norm_tx_decay = tx_decay * 100.0 if tx_decay is not None else None
         
         best_match = cls.CASE_ARCHIVES[0]
         min_dist = float("inf")
         
         for case in cls.CASE_ARCHIVES:
             sig = case["signature"]
-            dist = math.sqrt((pct_90d - sig[0])**2 + (norm_tx_decay - sig[1])**2 + (dev_score - sig[2])**2)
+            tx_term = (norm_tx_decay - sig[1])**2 if norm_tx_decay is not None else 0.0
+            dist = math.sqrt((pct_90d - sig[0])**2 + tx_term + ((dev_score or 0) - sig[2])**2)
             if dist < min_dist:
                 min_dist = dist
                 best_match = case

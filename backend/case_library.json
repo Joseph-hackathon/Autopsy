@@ -1,0 +1,219 @@
+[
+ {
+  "symbol": "SCR",
+  "name": "Scroll",
+  "team_label": "TVL EXHAUSTION",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/26998.png",
+  "team_note": "Severe post-airdrop TVL flight and capital exhaustion. Real DEX liquidity down to critical levels despite zkEVM tech."
+ },
+ {
+  "symbol": "ROUTE",
+  "name": "Router Protocol",
+  "team_label": "ECONOMIC FAILURE",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/32544.png",
+  "team_note": "Revenue fails to cover infrastructure costs, causing a liquidity spiral and heavy reliance on inflationary emissions."
+ },
+ {
+  "symbol": "SAFEMOON",
+  "name": "SafeMoon",
+  "team_label": "LIQUIDITY SPIRAL",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/8757.png",
+  "team_note": "Complete depletion of liquidity pool. Toxic tokenomics led to an irreversible death spiral and zero market confidence."
+ },
+ {
+  "symbol": "FTT",
+  "name": "FTX Token",
+  "team_label": "HOLDER EXODUS",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/4195.png",
+  "team_note": "Catastrophic loss of utility and backing. Collapsed due to centralized fraud and immediate holder capitulation."
+ },
+ {
+  "symbol": "LUNA",
+  "name": "Terra",
+  "team_label": "MARKET COLLAPSE",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/4172.png",
+  "team_note": "Algorithmic depeg caused hyper-inflationary minting, wiping out $40B in market cap within a matter of days."
+ },
+ {
+  "symbol": "CEL",
+  "name": "Celsius",
+  "team_label": "BANKRUPT",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/2700.png",
+  "team_note": "Platform insolvency and massive fraud. Token frozen with zero underlying utility or economic future."
+ },
+ {
+  "symbol": "VGX",
+  "name": "Voyager",
+  "team_label": "BANKRUPT",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1817.png",
+  "team_note": "Centralized lending collapse. Total loss of customer funds eradicated any fundamental value in the platform token."
+ },
+ {
+  "symbol": "USTC",
+  "name": "TerraClassicUSD",
+  "team_label": "DEPEGGED",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/7129.png",
+  "team_note": "Permanent algorithmic depeg. Confidence destroyed with no mathematical path to repegging to $1."
+ },
+ {
+  "symbol": "EOS",
+  "name": "EOS",
+  "team_label": "ABANDONED",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1765.png",
+  "team_note": "Initial $4B ICO capital dissipated. Completely abandoned by core founders and failing to attract any new developer ecosystem."
+ },
+ {
+  "symbol": "NEO",
+  "name": "NEO",
+  "team_label": "GHOST CHAIN",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1376.png",
+  "team_note": "Zero active developer ecosystem or meaningful dApps. Retail volume completely dried up, leaving only historical bagholders."
+ },
+ {
+  "symbol": "ALGO",
+  "name": "Algorand",
+  "team_label": "ECONOMIC FAILURE",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/4030.png",
+  "team_note": "Severe token inflation outpaced network demand. Excellent technology unable to find product-market fit or user velocity."
+ },
+ {
+  "symbol": "LTC",
+  "name": "Litecoin",
+  "team_label": "OBSOLESCENCE",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/2.png",
+  "team_note": "Legacy payments network losing mindshare to L2s and stablecoins. Transaction fee revenue too low to sustain future security."
+ },
+ {
+  "symbol": "CRV",
+  "name": "Curve DAO",
+  "team_label": "LIQUIDATION RISK",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/6538.png",
+  "team_note": "Founder over-leverage created systemic liquidation spirals. Revenue is strong but structural tokenomics are highly dilutive."
+ },
+ {
+  "symbol": "DOT",
+  "name": "Polkadot",
+  "team_label": "DEVELOPER BLEED",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/6636.png",
+  "team_note": "Complex architecture leading to developer exodus. Treasury spending vastly outpaces network revenue generation."
+ },
+ {
+  "symbol": "ADA",
+  "name": "Cardano",
+  "team_label": "STAGNANT",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/2010.png",
+  "team_note": "Severe lack of on-chain utility and user velocity. High market cap supported entirely by speculative holder conviction."
+ },
+ {
+  "symbol": "COMP",
+  "name": "Compound",
+  "team_label": "STAGNANT",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/5692.png",
+  "team_note": "Losing lending market share to competitors. Governance token utility remains weak compared to actual protocol TVL."
+ },
+ {
+  "symbol": "SNX",
+  "name": "Synthetix",
+  "team_label": "UNDER STRESS",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/2586.png",
+  "team_note": "High inflationary rewards required to maintain system debt. Struggling to migrate to a truly sustainable real-yield model."
+ },
+ {
+  "symbol": "WLD",
+  "name": "Worldcoin",
+  "team_label": "UNDER STRESS",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/26997.png",
+  "team_note": "Aggressive VC unlock schedule applying constant sell pressure despite high foundational backing and global rollout."
+ },
+ {
+  "symbol": "XRP",
+  "name": "XRP",
+  "team_label": "UNDER STRESS",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/52.png",
+  "team_note": "Ongoing regulatory overhang suppresses institutional adoption. Massive supply held in escrow continues to dilute retail float."
+ },
+ {
+  "symbol": "UNI",
+  "name": "Uniswap",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/7083.png",
+  "team_note": "Massive market share in DEX volume. Regulatory threats are the primary risk, while protocol economics remain highly robust."
+ },
+ {
+  "symbol": "SHIB",
+  "name": "Shiba Inu",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/5994.png",
+  "team_note": "Extremely strong retail community. Surprisingly resilient liquidity profile despite lack of fundamental economic infrastructure."
+ },
+ {
+  "symbol": "AVAX",
+  "name": "Avalanche",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/5805.png",
+  "team_note": "Solid sub-net architecture adoption. High token inflation is being slowly offset by strong transactional burn mechanisms."
+ },
+ {
+  "symbol": "AAVE",
+  "name": "Aave",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/7278.png",
+  "team_note": "Dominant lending market protocol. Revenue cleanly covers safety module incentives, creating a highly sustainable flywheel."
+ },
+ {
+  "symbol": "MKR",
+  "name": "Maker",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1518.png",
+  "team_note": "RWA integration generating massive real-world yield. Buyback and burn mechanisms creating mathematically sound deflation."
+ },
+ {
+  "symbol": "DOGE",
+  "name": "Dogecoin",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/74.png",
+  "team_note": "Original memetic asset with L1 security. Constant inflation is easily absorbed by massive, cult-like global liquidity."
+ },
+ {
+  "symbol": "BNB",
+  "name": "BNB",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1839.png",
+  "team_note": "Sustained by massive exchange revenue and active burn mechanism. High centralization risk but perfect economic sustainability."
+ },
+ {
+  "symbol": "PEPE",
+  "name": "Pepe",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/24478.png",
+  "team_note": "Pure memetic asset with zero infrastructure cost. Sustained by high trading volume and strong community retention."
+ },
+ {
+  "symbol": "LINK",
+  "name": "Chainlink",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1975.png",
+  "team_note": "Monopoly on oracle services with heavy institutional adoption. Tokenomics upgrading to capture real protocol revenue."
+ },
+ {
+  "symbol": "SOL",
+  "name": "Solana",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/5426.png",
+  "team_note": "High throughput ecosystem with extreme user activity. Strong liquidity inflows offset relatively high validator inflation."
+ },
+ {
+  "symbol": "ETH",
+  "name": "Ethereum",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1027.png",
+  "team_note": "Dominant smart contract platform. Fee revenue heavily outweighs operational emission costs, sustaining structural growth."
+ },
+ {
+  "symbol": "BTC",
+  "name": "Bitcoin",
+  "team_label": "HEALTHY",
+  "icon": "https://s2.coinmarketcap.com/static/img/coins/64x64/1.png",
+  "team_note": "Global reserve asset with massive decentralized security and deep structural liquidity across all market venues."
+ }
+]

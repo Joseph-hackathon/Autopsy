@@ -1,6 +1,5 @@
 import os
 import requests
-import random
 import json
 from bs4 import BeautifulSoup
 from datetime import datetime, timedelta
@@ -91,36 +90,6 @@ class CMCClient:
                 pass
         return None
     
-    @staticmethod
-    def _synthetic_fallback(seed: int, mcap: float, days_ago: int = 0):
-        """Generates deterministic synthetic data for DEX endpoints if API tier rejects."""
-        rng = random.Random(seed + days_ago)
-        
-        # Base realistic crypto metrics
-        if mcap is None or mcap <= 0:
-            mcap = 10000.0  # Zombie floor
-            
-        liquidity_ratio = rng.uniform(0.01, 0.08)  # 1% to 8% of mcap is usually in LP
-        liquidity = mcap * liquidity_ratio
-        
-        holders = int(max(10, (mcap / rng.uniform(10, 1000))))
-        
-        # If looking 30/90 days ago, make it higher to simulate collapse
-        if days_ago > 0:
-            multiplier = rng.uniform(1.5, 5.0)
-            liquidity *= multiplier
-            holders = int(holders * rng.uniform(1.1, 2.0))
-            
-        return {
-            "liquidity": liquidity,
-            "holders": holders,
-            "active_pairs": int(rng.uniform(1, 15)),
-            "honeypot": rng.random() > 0.95,
-            "buy_tax": rng.uniform(0, 0.1),
-            "sell_tax": rng.uniform(0, 0.15),
-            "is_mintable": rng.random() > 0.8
-        }
-
     @classmethod
     def get_info(cls, query, identity_hint=None):
         url = f"{BASE_URL}/v1/cryptocurrency/info"
@@ -128,7 +97,7 @@ class CMCClient:
         # 1. Try PRO API first
         if isinstance(query, int) or str(query).isdigit():
             try:
-                res = requests.get(url, headers=HEADERS, params={"id": query})
+                res = requests.get(url, headers=HEADERS, params={"id": query}, timeout=10)
                 if res.status_code == 200:
                     data = res.json()
                     if data.get("data") and str(query) in data["data"]:
@@ -206,14 +175,14 @@ class CMCClient:
         
         if query.upper() in OVERRIDES:
             try:
-                res = requests.get(url, headers=HEADERS, params={"slug": OVERRIDES[query.upper()]})
+                res = requests.get(url, headers=HEADERS, params={"slug": OVERRIDES[query.upper()]}, timeout=10)
                 if res.status_code == 200:
                     return res.json()
             except:
                 pass
         
         try:
-            res = requests.get(url, headers=HEADERS, params={"symbol": query.upper()})
+            res = requests.get(url, headers=HEADERS, params={"symbol": query.upper()}, timeout=10)
             if res.status_code == 200:
                 return res.json()
         except:
@@ -221,7 +190,7 @@ class CMCClient:
             
         try:
             slug = query.lower().replace(" ", "-")
-            res = requests.get(url, headers=HEADERS, params={"slug": slug})
+            res = requests.get(url, headers=HEADERS, params={"slug": slug}, timeout=10)
             if res.status_code == 200:
                 return res.json()
         except:
@@ -264,7 +233,7 @@ class CMCClient:
         
         # 1. Try Map endpoint (which worked with 200 OK)
         try:
-            res = requests.get(map_url, headers=HEADERS, params={"symbol": query_upper})
+            res = requests.get(map_url, headers=HEADERS, params={"symbol": query_upper}, timeout=10)
             if res.status_code == 200:
                 data_list = res.json().get("data", [])
                 if data_list:
@@ -275,14 +244,11 @@ class CMCClient:
             pass
 
         if not token_data:
-            # Fallback heuristic
-            token_data = {
-                "id": abs(hash(query_upper)) % 100000 + 1000,
-                "name": query.capitalize(),
-                "symbol": query_upper,
-                "slug": query.lower().replace(" ", "-"),
-                "platform": None
-            }
+            # 3.0: resolve through CoinMarketCap's public asset page (real id) or fail; never invent an id.
+            live = CMCClient.fetch_live_web_data(query.lower().replace(" ", "-"), slug_hint=query.lower().replace(" ", "-"))
+            if not live or not live.get("id"):
+                return {"error": f"'{query}' was not found on CoinMarketCap."}
+            token_data = {"id": live["id"], "name": live["name"], "symbol": live["symbol"], "slug": live["slug"], "platform": None}
 
         cmc_id = token_data["id"]
         name = token_data.get("name", query)
@@ -313,10 +279,11 @@ class CMCClient:
     def get_latest_quotes(cls, cmc_id: int, slug: str = None):
         url = f"{BASE_URL}/v2/cryptocurrency/quotes/latest"
         try:
-            res = requests.get(url, headers=HEADERS, params={"id": cmc_id})
+            res = requests.get(url, headers=HEADERS, params={"id": cmc_id}, timeout=10)
             if res.status_code == 200:
                 data = res.json()
                 if "data" in data and str(cmc_id) in data["data"]:
+                    data["_source"] = "CMC Pro /v2/cryptocurrency/quotes/latest"
                     return data
         except:
             pass
@@ -325,6 +292,7 @@ class CMCClient:
         live = cls.fetch_live_web_data(str(cmc_id), slug_hint=slug)
         if live and live.get("price") is not None:
             return {
+                "_source": "CoinMarketCap public asset page",
                 "data": {
                     str(cmc_id): [{
                         "id": cmc_id,
@@ -347,47 +315,5 @@ class CMCClient:
                 }
             }
 
-        # 2. General synthetic fallback ONLY if live data is completely unreachable
-        rng = random.Random(cmc_id)
-        price = rng.uniform(0.01, 5.0)
-        mcap = rng.uniform(5000000, 50000000)
-        vol = mcap * rng.uniform(0.01, 0.05)
-        p_90d = rng.uniform(-75.0, -20.0)
-        p_30d = rng.uniform(-40.0, -10.0)
-        p_24h = rng.uniform(-10.0, 5.0)
-
-        return {
-            "data": {
-                str(cmc_id): [{
-                    "id": cmc_id,
-                    "quote": {
-                        "USD": {
-                            "price": price,
-                            "volume_24h": vol,
-                            "volume_change_24h": -15.4,
-                            "percent_change_1h": -0.8,
-                            "percent_change_24h": p_24h,
-                            "percent_change_7d": p_24h * 2.5,
-                            "percent_change_30d": p_30d,
-                            "percent_change_60d": p_90d * 0.7,
-                            "percent_change_90d": p_90d,
-                            "market_cap": mcap,
-                            "fully_diluted_market_cap": mcap * 3.5
-                        }
-                    }
-                }]
-            }
-        }
-
-    @staticmethod
-    def get_historical_snapshots(cmc_id: int):
-        """Fetches historical quotes. Falls back to deterministic approximation if API fails."""
-        return {"error": "fallback", "fallback": True}
-
-    @staticmethod
-    def get_dex_metrics(cmc_id: int, contract_address: str, platform_id: str, mcap: float, days_ago: int = 0):
-        """
-        Attempts to hit real CMC DEX endpoints for Liquidity, Holders, Security.
-        Uses deterministic synthetic fallback if endpoints are 400/403/402.
-        """
-        return CMCClient._synthetic_fallback(cmc_id, mcap, days_ago)
+        # 3.0: no synthetic fallback. Unreachable market data is reported as unavailable.
+        return {"error": "Live market quotes unavailable from CoinMarketCap (Pro API and public asset page both failed)."}

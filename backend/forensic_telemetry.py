@@ -26,6 +26,7 @@ class ForensicTelemetryCollector:
         },
         "SAFEMOON": {
             "official_shutdown": True,
+            "date": "2023-12-14",
             "announcement_platform": "SEC / DOJ & Socials",
             "announcement_url": "https://x.com/safemoon",
             "announcement_summary": "Platform bankruptcy filed (Chapter 7) following DOJ indictments and smart contract exploit.",
@@ -33,6 +34,7 @@ class ForensicTelemetryCollector:
         },
         "FTT": {
             "official_shutdown": True,
+            "date": "2022-11-11",
             "announcement_platform": "Official Bankruptcy Court & X",
             "announcement_url": "https://x.com/FTX_Official",
             "announcement_summary": "Exchange collapse and Chapter 11 bankruptcy filing following multibillion-dollar fraud and asset freeze.",
@@ -40,6 +42,7 @@ class ForensicTelemetryCollector:
         },
         "LUNA": {
             "official_shutdown": True,
+            "date": "2022-05-12",
             "announcement_platform": "Terraform Labs Official & X",
             "announcement_url": "https://x.com/terra_money",
             "announcement_summary": "Algorithmic depeg death spiral resulted in emergency blockchain halt and Chapter 11 liquidation.",
@@ -47,6 +50,7 @@ class ForensicTelemetryCollector:
         },
         "CEL": {
             "official_shutdown": True,
+            "date": "2022-07-13",
             "announcement_platform": "Celsius Official Broadcast",
             "announcement_url": "https://x.com/CelsiusNetwork",
             "announcement_summary": "Complete lending insolvency, customer withdrawal freeze, and bankruptcy court liquidations.",
@@ -54,6 +58,7 @@ class ForensicTelemetryCollector:
         },
         "VGX": {
             "official_shutdown": True,
+            "date": "2022-07-05",
             "announcement_platform": "Voyager Official",
             "announcement_url": "https://x.com/investvoyager",
             "announcement_summary": "CeFi lender collapse, total loss of reserves, and liquidation process enacted.",
@@ -61,6 +66,7 @@ class ForensicTelemetryCollector:
         },
         "USTC": {
             "official_shutdown": True,
+            "date": "2022-05-09",
             "announcement_platform": "Terra Ecosystem Broadcast",
             "announcement_url": "https://x.com/terra_money",
             "announcement_summary": "Permanent irreversible algorithmic depeg from $1 peg.",
@@ -193,38 +199,16 @@ class ForensicTelemetryCollector:
                 "platform": known["announcement_platform"],
                 "url": known["announcement_url"],
                 "summary": known["announcement_summary"],
-                "timestamp": "Verified Record"
+                "timestamp": "Verified Record",
+                "date": known.get("date"),
+                "status": "CURATED_RECORD"
             }
             contract_status = known["contract_status"]
-            # Calibrate high decay for known dead tokens
-            tx_decay_rate = max(tx_decay_rate, 0.985)
         else:
-            # Heuristic detection for general tokens:
-            # If 90-day drawdown > 95% and volume turnover < 0.005, mark social stagnation
-            if pct_90d < -90 and turnover_ratio < 0.002:
-                contract_status = "Freezing / Minimal On-Chain Activity"
-                announcement_data = {
-                    "platform": "X (Community Monitoring)",
-                    "url": twitter_url,
-                    "summary": f"Severe social engagement decay. Official communication channels show disengagement following continuous {pct_90d:.1f}% drawdown.",
-                    "timestamp": "Current Telemetry"
-                }
-            elif pct_90d < -70:
-                contract_status = "Distressed On-Chain Volume"
-                announcement_data = {
-                    "platform": "Official Social Channel",
-                    "url": twitter_url,
-                    "summary": f"Elevated holder capitulation and developer deceleration monitored on verified channels ({twitter_url}).",
-                    "timestamp": "Current Telemetry"
-                }
-            else:
-                contract_status = "Normal Operational Velocity"
-                announcement_data = {
-                    "platform": "Official Social Channel",
-                    "url": twitter_url,
-                    "summary": f"Regular public communications and ecosystem activity verified on official channel ({twitter_url}).",
-                    "timestamp": "Active"
-                }
+            # 3.0: no announcement is fabricated for tokens without a curated record.
+            # The official channel is linked for the user to review; nothing is claimed about it.
+            contract_status = "Not verified (no explorer API in this build)"
+            announcement_data = None
 
         # 5. Multi-Year Macro Structural Economics (Universal Estimation)
         fdv = quote.get("fully_diluted_market_cap", mcap) or mcap
@@ -245,7 +229,10 @@ class ForensicTelemetryCollector:
         return {
             "official_shutdown": is_official_shutdown,
             "announcement": announcement_data,
+            "official_channel": twitter_url,
             "onchain": {
+                "status": "ESTIMATED",
+                "method": "Transaction and wallet counts are estimated from 24h volume / typical trade size; they are not read from an explorer and are excluded from scores.",
                 "explorer_name": explorer_name,
                 "explorer_url": explorer_url,
                 "contract_address": contract_addr or "N/A",
@@ -257,6 +244,8 @@ class ForensicTelemetryCollector:
                 "net_outflow_30d": f"-${(vol_24h * 0.4 / 1000000):.1f}M (Estimated Capital Drain)" if pct_30d < -20 else "Normal Liquidity Variance"
             },
             "macro_economics": {
+                "status": "ESTIMATED",
+                "method": "Revenue = 0.15% of 30x 24h volume; cost = heuristic of market cap. Illustrative only; excluded from scores. TVL fields are replaced by DefiLlama when available.",
                 "revenue": estimated_monthly_revenue,
                 "operating_cost": base_infra_cost,
                 "total_funding": int(mcap * 0.2) if mcap > 0 else 1000000,
@@ -268,3 +257,12 @@ class ForensicTelemetryCollector:
                 "supply_overhang_ratio": round(supply_overhang, 2)
             }
         }
+
+
+def shutdown_record(symbol: str):
+    """Curated, source-linked official shutdown/insolvency record for a symbol, if any."""
+    rec = ForensicTelemetryCollector.KNOWN_SHUTDOWN_RECORDS.get((symbol or "").upper())
+    if not rec or not rec.get("official_shutdown"):
+        return None
+    return {"platform": rec["announcement_platform"], "url": rec["announcement_url"], "summary": rec["announcement_summary"],
+            "contract_status": rec["contract_status"], "date": rec.get("date"), "status": "CURATED_RECORD"}
