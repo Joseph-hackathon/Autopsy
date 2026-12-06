@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from . import market_data
+from . import basestonk, market_data
 from .index_builder import forensic_flags, portfolio_risk
 from .universe import fetch_tokens
 
@@ -105,6 +105,14 @@ def analyze(holdings_units: Dict[str, float], target: Optional[Dict[str, Any]] =
                                  "reason": "not in target index" if tw == 0 else "missing from portfolio" if cw == 0 else f"drift {cw - tw:+.1f} pts"})
         drift = round(drift / 2, 2)  # one-way turnover needed
 
+    # Where each trade can be filled on chain: BaseStonk's pool liquidity, and whether Bankr trades the token on Base.
+    onchain = basestonk.markets() if plan else {"markets": {}, "error": None}
+    for p in plan:
+        m = basestonk.market_for(p["ticker"], (tokens.get(p["ticker"]) or {}).get("contract_address"), onchain)
+        p["base_market"] = m
+        p["pool_share_pct"] = round(100 * p["usd"] / m["liquidity_usd"], 2) if m["has_dex_market"] and m["liquidity_usd"] else None
+        p["bankr_prompt"] = basestonk.bankr_prompt(p["action"], p["ticker"], p["usd"]) if m["bankr"] else None
+
     tgt_cash = (target or {}).get("cash_pct")
     cur_cash = round(100 * cash_usd / total, 2) if total else 0
     weights = {r["ticker"]: r["weight_pct"] / 100 for r in rows if r["weight_pct"]}
@@ -115,6 +123,12 @@ def analyze(holdings_units: Dict[str, float], target: Optional[Dict[str, Any]] =
         "risk": portfolio_risk(weights, hist, bench) if weights else {},
         "drift_pct": drift, "rebalance_needed": bool(plan), "drift_threshold_pct": drift_threshold_pct,
         "rebalance_plan": sorted(plan, key=lambda p: (p["action"] != "SELL", -p["usd"])),
+        "execution": {
+            "liquidity_source": "BaseStonk API (api.basestonk.io)",
+            "liquidity_error": onchain["error"] if plan else None,
+            "bankr": "Bankr trades these Base stock tokens from your own Bankr wallet. Stock trading on Bankr needs location "
+                     "verification and is not available in the US or the UK.",
+        },
         "disclaimer": "Rebalancing plan only. Autopsy does not execute trades or custody funds. Coinbase tokenized stocks are "
                       "available only to eligible persons outside the US. Not investment advice.",
     }
