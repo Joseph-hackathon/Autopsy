@@ -40,7 +40,12 @@ THEMES = {"ai": ["NVDA", "AMD", "AVGO", "MSFT", "GOOGL", "META", "PLTR", "ORCL",
 
 DEFAULTS = {"holdings": 10, "max_weight_pct": 20.0, "max_sector_pct": 100.0, "cash_reserve_pct": 0.0,
             "weighting": "inverse_volatility", "risk_profile": "balanced", "include_sectors": [], "exclude_sectors": [],
-            "include_tickers": [], "exclude_tickers": [], "themes": [], "max_volatility_pct": None}
+            "include_tickers": [], "exclude_tickers": [], "themes": [], "max_volatility_pct": None,
+            "require_base_market": False}
+# "only stocks I can actually trade on chain": a DEX pool on Base, per BaseStonk's pair registry
+BASE_MARKET = (r"(?:tradable|tradeable|trades?|traded|liquid|buyable)\s+on[\s-]*(?:base|chain)\b"
+               r"|on[\s-]*chain\s+(?:liquidity|markets?|pools?)|dex\s+(?:liquidity|markets?|pools?)"
+               r"|(?:base|on[\s-]*chain)\s+(?:dex\s+)?(?:liquidity|markets?|pools?)")
 
 
 def _num(pattern: str, text: str) -> Optional[float]:
@@ -103,6 +108,9 @@ def parse(text: str, universe: List[Dict[str, Any]]) -> Dict[str, Any]:
     if mv:
         c["max_volatility_pct"] = mv
 
+    if re.search(BASE_MARKET, t):
+        c["require_base_market"] = True
+
     if re.search(r"equal[\s-]*weight", t):
         c["weighting"] = "equal"
     elif re.search(r"momentum|score[\s-]*weight|conviction", t):
@@ -164,6 +172,7 @@ def validate(c: Dict[str, Any], notes: Optional[List[str]] = None) -> Dict[str, 
         need = int(-(-investable // c["max_weight_pct"]))
         notes.append(f"{c['holdings']} holdings x {c['max_weight_pct']}% cap cannot reach {investable:.0f}% invested; holdings raised to {need}.")
         c["holdings"] = min(30, need)
+    c["require_base_market"] = bool(c.get("require_base_market"))
     c["notes"] = notes
     return c
 

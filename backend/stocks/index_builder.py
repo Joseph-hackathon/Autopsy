@@ -8,7 +8,7 @@ validation report -> in-sample backtest vs SPY -> per-holding forensic flags.
 import math
 from typing import Any, Dict, List, Optional
 
-from . import market_data
+from . import basestonk, market_data
 from .universe import fetch_tokens
 
 PROFILES = {
@@ -94,6 +94,11 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
     # Only fetch price history for names that can still qualify.
     hist = market_data.histories(sorted({t["ticker"] for t in tokens if prescreen(t)}) + [market_data.BENCHMARK])
     bench = hist.get(market_data.BENCHMARK)
+    onchain = basestonk.markets()
+    launches = basestonk.launch_counts()
+    if c.get("require_base_market") and onchain["error"]:
+        return {"error": "Base liquidity can't be checked right now (BaseStonk API unavailable). Try again, or build without "
+                         "the on-chain market rule.", "constraints": c}
 
     eligible, ineligible = [], []
     for t in tokens:
@@ -118,6 +123,9 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
             reason = "Insufficient public price history (private/pre-IPO or newly listed)" if not st else f"Only {st['days']} days of price history"
         if not reason and c.get("max_volatility_pct") and st["vol_1y"] and st["vol_1y"] > c["max_volatility_pct"]:
             reason = f"Volatility {st['vol_1y']:.0f}% above your {c['max_volatility_pct']:.0f}% limit"
+        if not reason and c.get("require_base_market") and \
+                not basestonk.market_for(tk, t["contract_address"], onchain)["has_dex_market"]:
+            reason = f"No DEX market on Base (under ${basestonk.MIN_DEPTH_USD:,.0f} of pool liquidity, per BaseStonk)"
         row = {**t, "stats": st}
         (ineligible if reason else eligible).append({**row, "reason": reason} if reason else row)
 
@@ -175,6 +183,7 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
             "fundamentals": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in (e.get("fundamentals") or {}).items() if k != "revenue_history"} or None,
             "forced": e["ticker"] in c["include_tickers"],
             "basescan": f"https://basescan.org/address/{e['contract_address']}",
+            "base_market": basestonk.market_for(e["ticker"], e["contract_address"], onchain, launches),
         })
 
     sectors: Dict[str, float] = {}
@@ -196,6 +205,14 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
          "detail": f"{len(holdings)} selected from {len(eligible)} eligible"},
         {"check": "Every holding is a live Base token", "pass": all(h["contract_address"] for h in holdings), "detail": "contract addresses from Coinbase Tokenized Stocks API"},
     ]
+    traded = [h for h in holdings if h["base_market"]["has_dex_market"]]
+    if c.get("require_base_market"):
+        checks.append({"check": "Every holding trades on Base", "pass": len(traded) == len(holdings),
+                       "detail": f"{len(traded)} of {len(holdings)} have a DEX pool with at least ${basestonk.MIN_DEPTH_USD:,.0f} of liquidity (BaseStonk)"})
+    else:
+        checks.append({"check": "Tradable on Base", "pass": None, "info": True,
+                       "detail": (f"{len(traded)} of {len(holdings)} have a DEX pool on Base (BaseStonk). The rest trade through your "
+                                  "tokenized-stock provider.") if not onchain["error"] else "BaseStonk API unavailable; on-chain liquidity not checked."})
     forced_missing = [t for t in c["include_tickers"] if t in {i["ticker"] for i in ineligible}]
     if forced_missing:
         checks.append({"check": "Requested names eligible", "pass": False,
@@ -206,6 +223,8 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
         "holdings": holdings,
         "cash_pct": c["cash_reserve_pct"],
         "unallocated_pct": max(uninvested, 0),
+        "base_liquidity": {"with_dex_market": len(traded), "holdings": len(holdings), "source": "BaseStonk API (api.basestonk.io)",
+                           "as_of": onchain.get("at"), "error": onchain["error"]},
         "sector_exposure": dict(sorted(sectors.items(), key=lambda x: -x[1])),
         "validation": checks,
         "risk": portfolio_risk({h["ticker"]: h["weight_pct"] / 100 for h in holdings}, hist, bench),
@@ -220,7 +239,7 @@ def build(constraints: Dict[str, Any]) -> Dict[str, Any]:
             "weighting": c["weighting"],
             "caps": "Stock and sector caps applied by iterative water-filling; any excess that cannot be placed stays unallocated.",
             "data": "Universe and contracts: Coinbase Tokenized Stocks API (Base). Prices: 1y daily adjusted closes of the underlying equity. "
-                    "Token price = underlying price x multiplier.",
+                    "Token price = underlying price x multiplier. On-chain DEX liquidity and oracle prices: BaseStonk API.",
         },
     }
 

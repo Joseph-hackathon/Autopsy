@@ -29,6 +29,12 @@ function parseHoldings(text: string): Record<string, number> {
 
 const sentence = (s: string) => { const t = String(s || "").replace(/_/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const Pct = ({ v }: { v?: number | null }) => <span className="st-delta" data-up={v != null && v >= 0}>{fmtPct(v)}</span>;
+/** Depth of a stock token's DEX pools on Base, from BaseStonk's pair registry. */
+function PoolTag({ m }: { m: any }) {
+  if (!m?.available) return null;
+  return <span className="st-pool" data-depth={m.depth} title={m.has_dex_market ? "DEX liquidity on Base (BaseStonk)" : "No DEX pool on Base yet (BaseStonk)"}>
+    {m.has_dex_market ? `${fmtUsd(m.liquidity_usd)} pool` : "No pool"}</span>;
+}
 const Chevron = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>;
 
 export default function StockAutopsy() {
@@ -55,6 +61,7 @@ export default function StockAutopsy() {
   const [cash, setCash] = useState(250);
   const [pf, setPf] = useState<any>(null);
   const [approved, setApproved] = useState<Record<string, boolean>>({});
+  const [copied, setCopied] = useState("");
   const [research, setResearch] = useState<any>(null);
   const [researchFor, setResearchFor] = useState<string>("");
 
@@ -137,8 +144,9 @@ export default function StockAutopsy() {
   const exportApproved = () => {
     const rows = (pf?.rebalance_plan || []).filter((t: any) => approved[t.ticker]);
     const tokens: Record<string, any> = Object.fromEntries(live.map((t: any) => [t.ticker, t]));
-    const csv = ["action,token,contract_address,units,usd,current_pct,target_pct",
-      ...rows.map((t: any) => [t.action, tokens[t.ticker]?.symbol || t.ticker, tokens[t.ticker]?.contract_address || "", t.units, t.usd, t.current_pct, t.target_pct].join(","))].join("\n");
+    const csv = ["action,token,contract_address,units,usd,current_pct,target_pct,base_dex_liquidity_usd,share_of_pool_pct,bankr_instruction",
+      ...rows.map((t: any) => [t.action, tokens[t.ticker]?.symbol || t.ticker, tokens[t.ticker]?.contract_address || "", t.units, t.usd, t.current_pct, t.target_pct,
+        t.base_market?.liquidity_usd ?? "", t.pool_share_pct ?? "", t.bankr_prompt ? `"${t.bankr_prompt}"` : ""].join(","))].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = "approved-rebalance-plan.csv";
@@ -157,6 +165,12 @@ export default function StockAutopsy() {
       exclude_sectors: inc ? [...c.exclude_sectors, s] : c.exclude_sectors.filter((x: string) => x !== s) };
   });
   const approvedCount = Object.values(approved).filter(Boolean).length;
+  const bankrLines = (pf?.rebalance_plan || []).filter((t: any) => approved[t.ticker] && t.bankr_prompt).map((t: any) => t.bankr_prompt as string);
+  const copyBankr = async () => {
+    try { await navigator.clipboard.writeText(bankrLines.join("\n")); setCopied(`Copied ${bankrLines.length} Bankr instruction${bankrLines.length === 1 ? "" : "s"}`); }
+    catch { setCopied("Copy blocked by the browser. Select the instructions below instead."); }
+    window.setTimeout(() => setCopied(""), 3200);
+  };
   const contractOf = (ticker: string) => (universe?.tokens || []).find((x: any) => x.ticker === ticker)?.contract_address as string | undefined;
   const steps: { k: "strategy" | "index" | "portfolio"; label: string; done: boolean; ready: boolean }[] = [
     { k: "strategy", label: "Strategy", done: !!index, ready: true },
@@ -224,6 +238,8 @@ export default function StockAutopsy() {
                 </div>
                 <Segmented label="Weighting" v={rules.weighting} opts={["inverse_volatility", "equal", "score"]} names={{ inverse_volatility: "Lower volatility", equal: "Equal", score: "By score" }} on={v => set("weighting", v)} />
                 <Segmented label="Risk" v={rules.risk_profile} opts={["conservative", "balanced", "aggressive"]} on={v => set("risk_profile", v)} />
+                <Segmented label="On-chain market" v={rules.require_base_market ? "dex" : "any"} opts={["any", "dex"]}
+                  names={{ any: "Any Base token", dex: "Has a Base DEX pool" }} on={v => set("require_base_market", v === "dex")} />
                 <div className="st-field">
                   <span className="st-field-label">Sectors <em>tap to include, again to exclude</em></span>
                   <div className="st-chips">
@@ -285,7 +301,7 @@ export default function StockAutopsy() {
                       {h.icon_url ? <img src={h.icon_url} alt="" width={36} height={36} loading="lazy" draggable={false} className="st-icon" /> : <span className="st-icon" />}
                       <span className="hm-asset-text">
                         <span className="hm-asset-name">{h.ticker}<em>{h.forced ? "required" : ""}</em></span>
-                        <span className="st-row-sub">{h.name} · {h.sector}</span>
+                        <span className="st-row-sub"><PoolTag m={h.base_market} />{h.name} · {h.sector}</span>
                       </span>
                     </span>
                     <span className="st-weight"><span className="st-weight-track"><i style={{ width: `${Math.min(100, h.weight_pct * 4)}%` }} /></span><b>{h.weight_pct}%</b></span>
@@ -302,10 +318,11 @@ export default function StockAutopsy() {
 
               <aside className="st-side">
                 <details className="hm-card rv-panel st-checks-panel" open={!phone}>
-                  <summary className="rv-panel-head"><span className="rv-label">Checks</span><span className="rv-hint">{index.validation.filter((c: any) => c.pass).length}/{index.validation.length} pass<Chevron /></span></summary>
+                  <summary className="rv-panel-head"><span className="rv-label">Checks</span><span className="rv-hint">{index.validation.filter((c: any) => !c.info && c.pass).length}/{index.validation.filter((c: any) => !c.info).length} pass<Chevron /></span></summary>
                   <ul className="st-checks">
                     {index.validation.map((c: any, i: number) => (
-                      <li key={c.check} data-pass={c.pass} style={{ ["--i" as any]: i }}><i aria-label={c.pass ? "pass" : "fail"}>{c.pass ? "✓" : "✕"}</i><div><b>{c.check}</b><span>{c.detail}</span></div></li>
+                      <li key={c.check} data-pass={c.info ? "info" : c.pass} style={{ ["--i" as any]: i }}>
+                        <i aria-label={c.info ? "information" : c.pass ? "pass" : "fail"}>{c.info ? "i" : c.pass ? "✓" : "✕"}</i><div><b>{c.check}</b><span>{c.detail}</span></div></li>
                     ))}
                   </ul>
                 </details>
@@ -397,7 +414,15 @@ export default function StockAutopsy() {
                 <div className="hm-card st-list">
                   <div className="st-plan-head">
                     <span className="rv-label">Rebalancing plan</span>
-                    {pf.rebalance_plan.length > 0 && <button type="button" className="hm-btn" disabled={!approvedCount} onClick={exportApproved}>Export {approvedCount || ""} approved</button>}
+                    {pf.rebalance_plan.length > 0 && (
+                      <span className="st-plan-actions">
+                        {pf.rebalance_plan.some((t: any) => t.bankr_prompt) && (
+                          <button type="button" className="hm-btn-ghost st-bankr" disabled={!bankrLines.length} onClick={copyBankr}
+                            title="Copy the approved trades Bankr supports, to run from your own Bankr wallet">Copy for Bankr</button>
+                        )}
+                        <button type="button" className="hm-btn" disabled={!approvedCount} onClick={exportApproved}>Export {approvedCount || ""} approved</button>
+                      </span>
+                    )}
                   </div>
                   {pf.rebalance_plan.length ? pf.rebalance_plan.map((t: any) => (
                     <label key={t.ticker} className="hm-row st-trade" data-on={!!approved[t.ticker]}>
@@ -406,12 +431,30 @@ export default function StockAutopsy() {
                       <span className="st-action" data-buy={t.action === "BUY"}>{t.action === "BUY" ? "Buy" : "Sell"}</span>
                       <span className="hm-ticker">{t.ticker}</span>
                       <span className="hm-mono">{fmtUsd(t.usd)}</span>
-                      <span className="hm-meta hm-hide-sm">{t.current_pct}% → {t.target_pct}%</span>
+                      <span className="hm-meta hm-hide-sm st-trade-meta">{t.current_pct}% → {t.target_pct}%</span>
                       {contractOf(t.ticker) && <a className="st-contract" href={`https://basescan.org/token/${contractOf(t.ticker)}`} target="_blank" rel="noopener noreferrer"
                         onClick={e => e.stopPropagation()} aria-label={`${t.ticker} contract on BaseScan`}>BaseScan ↗</a>}
+                      {t.base_market?.available && (
+                        <em className="st-trade-pool" data-depth={t.base_market.depth}>
+                          {t.base_market.has_dex_market
+                            ? <><span className="st-long">Base pool {fmtUsd(t.base_market.liquidity_usd)} · this trade is {t.pool_share_pct < 0.01 ? "<0.01" : t.pool_share_pct}% of it</span>
+                              <span className="st-short">{fmtUsd(t.base_market.liquidity_usd)} pool · {t.pool_share_pct < 0.01 ? "<0.01" : t.pool_share_pct}%</span></>
+                            : <><span className="st-long">No Base DEX pool · place through your provider</span><span className="st-short">No Base pool</span></>}
+                          {t.bankr_prompt && <b>Bankr</b>}
+                        </em>
+                      )}
                     </label>
                   )) : <p className="st-fine st-pad">{index ? "Within tolerance. No trades needed." : "Build an index to compare against."}</p>}
                   <p className="st-fine st-pad">{pf.disclaimer} Approve the trades you want, export them with their Base contract addresses, and place them with your tokenized-stock provider. Each contract can be checked on BaseScan. Autopsy never signs or moves funds.</p>
+                  {copied && <p className="st-copied" role="status">{copied}</p>}
+                  {bankrLines.length > 0 && (
+                    <div className="st-bankr-box">
+                      <span className="rv-label">Bankr instructions · approved trades</span>
+                      <pre>{bankrLines.join("\n")}</pre>
+                      <p className="st-fine">{pf.execution?.bankr} Run them in <a href="https://bankr.bot" target="_blank" rel="noopener noreferrer">Bankr ↗</a>; you confirm every trade there.</p>
+                    </div>
+                  )}
+                  {pf.execution && <p className="st-fine st-pad">Pool depth: {pf.execution.liquidity_error || <>BaseStonk pair registry (<a href="https://basestonk.io" target="_blank" rel="noopener noreferrer">basestonk.io</a>). Trades without a Base pool are placed through your tokenized-stock provider.</>}</p>}
                 </div>
               </div>
             </div>
@@ -531,6 +574,32 @@ function PriceChart({ ticker }: { ticker: string }) {
   );
 }
 
+/** Where the stock token actually trades on chain: pool depth and oracle price from BaseStonk, and whether Bankr can trade it. */
+function OnBase({ m, symbol }: { m: any; symbol: string }) {
+  if (!m.available) return (
+    <div className="st-sheet-block"><span className="rv-label">On Base</span>
+      <p className="st-fine">{m.error ? "On-chain market data is unavailable right now (BaseStonk API)." : `BaseStonk does not list ${symbol} yet.`}</p></div>
+  );
+  return (
+    <div className="st-sheet-block">
+      <span className="rv-label">On Base</span>
+      <dl className="st-onchain">
+        <div><dt>DEX liquidity</dt><dd data-depth={m.depth}>{m.has_dex_market ? <>{fmtUsd(m.liquidity_usd)} <em>{m.depth === "deep" ? "deep" : "thin"}</em></> : "No pool yet"}</dd></div>
+        <div><dt>Token price · oracle</dt><dd>{m.oracle_price_usd != null ? `$${Number(m.oracle_price_usd).toFixed(2)}` : "—"}</dd></div>
+        <div><dt>Paired launches</dt><dd>{m.paired_launches ?? 0} <em>on BaseStonk</em></dd></div>
+        <div><dt>Bankr</dt><dd>{m.bankr ? "Tradable" : "Not listed"}</dd></div>
+      </dl>
+      <p className="st-fine">
+        {m.has_dex_market
+          ? `${symbol} trades in DEX pools on Base, so it can be bought on chain.`
+          : `${symbol} has no DEX pool on Base yet, so it can't be bought on chain with ETH or USDC. Buy it through your tokenized-stock provider.`}
+        {" "}Pools, oracle price and launches from the <a href="https://basestonk.io" target="_blank" rel="noopener noreferrer">BaseStonk</a> registry.
+        {m.bankr ? <> Bankr trades it on Base from your own wallet (<a href="https://bankr.bot" target="_blank" rel="noopener noreferrer">bankr.bot</a>; not in the US or UK).</> : null}
+      </p>
+    </div>
+  );
+}
+
 function ResearchSheet({ ticker, data, onClose }: { ticker: string; data: any; onClose: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -559,6 +628,7 @@ function ResearchSheet({ ticker, data, onClose }: { ticker: string; data: any; o
         {data?.error && <p className="st-fine st-pad">Research is unavailable for this stock right now.</p>}
         {data && !data.error && (
           <div className="st-sheet-body">
+            {data.base_market && <OnBase m={data.base_market} symbol={data.token?.symbol || `${ticker}c`} />}
             {f && (
               <div className="st-sheet-figs">
                 <Fig label={`Revenue · FY${String(f.fiscal_year_end).slice(2, 4)}`} value={fmtUsd(f.revenue)} hint={<Pct v={f.revenue_growth_pct} />} />

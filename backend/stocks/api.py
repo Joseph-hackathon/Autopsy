@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import index_builder, market_data, portfolio, research, strategy
+from . import basestonk, index_builder, market_data, portfolio, research, strategy
 from .universe import SECTORS, fetch_tokens
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
@@ -70,7 +70,8 @@ def research_note(ticker: str):
     f = research.fundamentals(t["ticker"])
     items = research.news(t["ticker"])
     m = research.memo(t["ticker"], t["name"], st, f, items)
-    return {"token": t, "stats": st, "fundamentals": f, "news": items, "flags": index_builder.forensic_flags(st) + research.fundamental_flags(f) if st else research.fundamental_flags(f),
+    onchain = basestonk.market_for(t["ticker"], t["contract_address"], launches=basestonk.launch_counts())
+    return {"token": t, "stats": st, "fundamentals": f, "news": items, "base_market": onchain, "flags": index_builder.forensic_flags(st) + research.fundamental_flags(f) if st else research.fundamental_flags(f),
             "memo": m, "series": [{"t": a, "close": b} for a, b in zip(h["t"], h["close"])][::3] if h else []}
 
 
