@@ -256,7 +256,7 @@ def _load_tokens() -> Dict[str, Any]:
     out = {"tokens": rows, "errors": errors, "fetched": time.time(),
            "as_of": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "coverage": {"active_tokens": len(active), "with_onchain_data": len(chain), "source": coingecko.source(),
-                        "complete": len(chain) >= len(active) or coingecko.keyed(), "token_lists": list_source}}
+                        "complete": len(chain) >= len(active) or (coingecko.keyed() and len(chain) > 0), "token_lists": list_source}}
     _cache["tokens"] = out
     return out
 

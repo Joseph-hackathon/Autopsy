@@ -254,7 +254,7 @@ def base_market() -> Dict[str, Any]:
                     f"DEX price and 24h volume: {coingecko.source()} (on-chain, Base)", "Stock prices: Yahoo Finance"],
                    snap.get("at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), basestonk.MIN_DEPTH_USD,
                    {"active_tokens": len(pooled), "with_onchain_data": len(chain), "source": coingecko.source(),
-                    "complete": len(chain) >= len(pooled) or coingecko.keyed()},
+                    "complete": len(chain) >= len(pooled) or (coingecko.keyed() and len(chain) > 0)},
                    [snap["error"]] if snap.get("error") else [])
     _cache["base"] = (time.time(), out)
     return out
