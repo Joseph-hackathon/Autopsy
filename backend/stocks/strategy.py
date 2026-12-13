@@ -29,7 +29,12 @@ SECTOR_ALIASES = {
     "Energy & Utilities": ["energy", "utilities", "power", "nuclear"],
     "Materials": ["materials", "mining", "rare earth", "metals"],
     "Private / Pre-IPO": ["private", "pre-ipo", "private companies"],
+    # groups that exist only among Solana's tokens (xStocks and Ondo list funds and commodities too)
+    "Funds & ETFs": ["etf", "etfs", "index fund", "index funds", "funds"],
+    "Commodities": ["commodities", "commodity", "gold", "silver", "precious metals"],
+    "Real Estate": ["real estate", "reit", "reits"],
 }
+ALL_SECTORS = list(SECTORS) + [k for k in SECTOR_ALIASES if k not in SECTORS] + ["Other"]
 THEMES = {"ai": ["NVDA", "AMD", "AVGO", "MSFT", "GOOGL", "META", "PLTR", "ORCL", "ARM", "MU", "CRWV", "SNOW", "NOW", "ANET",
                  "SOUN", "MRVL", "SKHY", "CBRS", "VRT", "ANT", "APP"],
           "big tech": ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA", "NFLX"],
@@ -41,11 +46,17 @@ THEMES = {"ai": ["NVDA", "AMD", "AVGO", "MSFT", "GOOGL", "META", "PLTR", "ORCL",
 DEFAULTS = {"holdings": 10, "max_weight_pct": 20.0, "max_sector_pct": 100.0, "cash_reserve_pct": 0.0,
             "weighting": "inverse_volatility", "risk_profile": "balanced", "include_sectors": [], "exclude_sectors": [],
             "include_tickers": [], "exclude_tickers": [], "themes": [], "max_volatility_pct": None,
-            "require_base_market": False}
-# "only stocks I can actually trade on chain": a DEX pool on Base, per BaseStonk's pair registry
-BASE_MARKET = (r"(?:tradable|tradeable|trades?|traded|liquid|buyable)\s+on[\s-]*(?:base|chain)\b"
+            "require_base_market": False, "network": "base", "max_premium_pct": None}
+NETWORKS = ("base", "solana")
+# "only stocks I can actually trade on chain": a real DEX pool on the chosen network
+# (Base: BaseStonk's pair registry; Solana: CoinGecko on-chain liquidity)
+BASE_MARKET = (r"(?:tradable|tradeable|trades?|traded|liquid|buyable)\s+on[\s-]*(?:base|solana|chain)\b"
                r"|on[\s-]*chain\s+(?:liquidity|markets?|pools?)|dex\s+(?:liquidity|markets?|pools?)"
-               r"|(?:base|on[\s-]*chain)\s+(?:dex\s+)?(?:liquidity|markets?|pools?)")
+               r"|(?:base|solana|on[\s-]*chain)\s+(?:dex\s+)?(?:liquidity|markets?|pools?)")
+# "within 1% of fair value", "premium under 0.5%": skip tokens trading far from the stock they track
+PREMIUM = (r"(?:premium|discount|gap|deviation|spread)[^.%\d]{0,25}?(?:under|below|less than|within|at most|max(?:imum)?|<)\s*"
+           r"(\d{1,2}(?:\.\d+)?)\s*%"
+           r"|within\s+(\d{1,2}(?:\.\d+)?)\s*%\s+of\s+(?:fair\s+value|the\s+(?:stock|underlying)|nav)")
 
 
 def _num(pattern: str, text: str) -> Optional[float]:
@@ -81,6 +92,7 @@ def parse(text: str, universe: List[Dict[str, Any]]) -> Dict[str, Any]:
     n = _num(r"\b(\d{1,2})\s*-?\s*(?:stocks?|holdings?|names?|companies|positions?)\b", t)
     if n:
         c["holdings"] = int(n)
+        c["holdings_explicit"] = True
     POS = r"(?:stock|stocks|position|positions|holding|holdings|name|names|company|companies|share|shares|ticker|tickers)"
     LIM = r"(?:max(?:imum)?|cap(?:ped)?|no more than|not more than|at most|up to|limit(?:ed)?|ceiling of|never more than)"
     w = _num(LIM + r"[^.%\d]{0,30}?(\d{1,2}(?:\.\d+)?)\s*%\s*(?:per|in any one|in any|of any|each|for any|in a single|for each|on any|on each)?\s*(?:single\s+)?" + POS, t) \
@@ -110,6 +122,11 @@ def parse(text: str, universe: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     if re.search(BASE_MARKET, t):
         c["require_base_market"] = True
+    if re.search(r"\bsolana\b|\bxstocks?\b|\bondo\b", t):
+        c["network"] = "solana"
+    pm = re.search(PREMIUM, t)
+    if pm:
+        c["max_premium_pct"] = float(pm.group(1) or pm.group(2))
 
     if re.search(r"equal[\s-]*weight", t):
         c["weighting"] = "equal"
@@ -166,13 +183,17 @@ def validate(c: Dict[str, Any], notes: Optional[List[str]] = None) -> Dict[str, 
     if c["risk_profile"] not in ("conservative", "balanced", "aggressive"):
         c["risk_profile"] = "balanced"
     for k in ("include_sectors", "exclude_sectors"):
-        c[k] = [s for s in c.get(k, []) if s in SECTORS]
+        c[k] = [s for s in c.get(k, []) if s in ALL_SECTORS]
     investable = 100 - c["cash_reserve_pct"]
     if c["max_weight_pct"] * c["holdings"] < investable:
         need = int(-(-investable // c["max_weight_pct"]))
         notes.append(f"{c['holdings']} holdings x {c['max_weight_pct']}% cap cannot reach {investable:.0f}% invested; holdings raised to {need}.")
         c["holdings"] = min(30, need)
     c["require_base_market"] = bool(c.get("require_base_market"))
+    c["holdings_explicit"] = bool(c.get("holdings_explicit"))
+    c["network"] = c.get("network") if c.get("network") in NETWORKS else "base"
+    mp = c.get("max_premium_pct")
+    c["max_premium_pct"] = float(min(25, max(0.1, mp))) if isinstance(mp, (int, float)) and mp > 0 else None
     c["notes"] = notes
     return c
 
@@ -183,7 +204,7 @@ def parse_with_ai(text: str, universe: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not key:
         base["parser"] = "deterministic"
         return base
-    sectors = list(SECTORS)
+    sectors = ALL_SECTORS
     tickers = sorted({u["ticker"] for u in universe})
     prompt = ("Extract index-construction constraints from the user's instruction. Return JSON with keys: holdings (int), "
               "max_weight_pct, max_sector_pct, cash_reserve_pct (numbers), weighting (equal|inverse_volatility|score), "
@@ -200,7 +221,7 @@ def parse_with_ai(text: str, universe: List[Dict[str, Any]]) -> Dict[str, Any]:
         ai = {}
     merged = dict(base)
     for k in ("include_sectors", "exclude_sectors"):
-        merged[k] = sorted(set(base[k]) | {s for s in ai.get(k, []) if s in SECTORS})
+        merged[k] = sorted(set(base[k]) | {s for s in ai.get(k, []) if s in ALL_SECTORS})
     for k in ("include_tickers", "exclude_tickers"):
         merged[k] = sorted(set(base[k]) | {s.upper() for s in ai.get(k, []) if s.upper() in tickers})
     merged["include_tickers"] = [x for x in merged["include_tickers"] if x not in merged["exclude_tickers"]]

@@ -135,3 +135,109 @@ def chart(ticker: str, rng: str = "1D") -> Optional[Dict[str, Any]]:
         data = None
     _chart_cache[key] = (time.time(), data)
     return data
+
+
+# ---- batch quotes and profiles (used for fair value on chain and for sectors of names outside the Base map) ----
+_quote_cache: Dict[str, Any] = {}
+_profile_cache: Dict[str, Any] = {}
+
+
+def quotes(tickers: List[str], ttl: int = 60) -> Dict[str, Dict[str, Any]]:
+    """{ticker: {price, previous_close, as_of}} for many tickers, 20 per request (Yahoo spark)."""
+    now = time.time()
+    want = sorted({t for t in tickers if t})
+    out = {t: _quote_cache[t][1] for t in want if t in _quote_cache and now - _quote_cache[t][0] < ttl}
+    todo = [t for t in want if t not in out]
+
+    def one(chunk: List[str]) -> Dict[str, Dict[str, Any]]:
+        got: Dict[str, Dict[str, Any]] = {}
+        try:
+            r = requests.get("https://query1.finance.yahoo.com/v8/finance/spark",
+                             params={"symbols": ",".join(yahoo_symbol(t) for t in chunk), "range": "1d", "interval": "1d"},
+                             headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            body = r.json() if r.status_code == 200 else {}
+        except Exception:
+            body = {}
+        for t in chunk:
+            row = body.get(yahoo_symbol(t)) or {}
+            closes = [c for c in (row.get("close") or []) if c]
+            if closes:
+                got[t] = {"price": closes[-1], "previous_close": row.get("chartPreviousClose"),
+                          "as_of": (row.get("timestamp") or [None])[-1]}
+        return got
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for got in ex.map(one, [todo[i:i + 20] for i in range(0, len(todo), 20)]):
+            for t, q in got.items():
+                _quote_cache[t] = (now, q)
+                out[t] = q
+    return out
+
+
+def us_market_open() -> bool:
+    c = chart(BENCHMARK, "1D")
+    return bool(c and c.get("market_open"))
+
+
+# Yahoo sector / industry -> the sector groups the index uses
+def _group(quote_type: str, sector: str, industry: str, name: str) -> str:
+    s, i, n = (sector or "").lower(), (industry or "").lower(), (name or "").lower()
+    if quote_type in ("ETF", "MUTUALFUND") or any(w in n for w in (" etf", " trust", " fund", "s&p 500", "nasdaq 100", "treasury")):
+        if any(w in n for w in ("gold", "silver", "palladium", "platinum", "copper", "uranium", "oil", "commodity")):
+            return "Commodities"
+        return "Funds & ETFs"
+    if "semiconductor" in i:
+        return "Semiconductors"
+    if i.startswith("software") or "information technology services" in i:
+        return "Software & Cloud"
+    if s == "technology":
+        return "Technology Hardware"
+    if s == "communication services":
+        return "Internet & Media"
+    if "auto" in i:
+        return "Automotive & EV"
+    if s == "consumer cyclical":
+        return "Consumer Discretionary"
+    if s == "consumer defensive":
+        return "Consumer Staples"
+    if s == "healthcare":
+        return "Healthcare"
+    if s == "financial services":
+        return "Financials"
+    if s == "industrials":
+        return "Industrials & Space"
+    if s in ("energy", "utilities"):
+        return "Energy & Utilities"
+    if s == "basic materials":
+        return "Materials"
+    if s == "real estate":
+        return "Real Estate"
+    return "Other"
+
+
+def profiles(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
+    """{ticker: {group, sector, industry, name, type}} from Yahoo search, cached for a day."""
+    now = time.time()
+
+    def one(t: str) -> Dict[str, Any]:
+        hit = _profile_cache.get(t)
+        if hit and now - hit[0] < 86400:
+            return hit[1]
+        p: Dict[str, Any] = {}
+        try:
+            r = requests.get("https://query1.finance.yahoo.com/v1/finance/search",
+                             params={"q": yahoo_symbol(t), "quotesCount": 3, "newsCount": 0},
+                             headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+            rows = (r.json().get("quotes") or []) if r.status_code == 200 else []
+            q = next((x for x in rows if str(x.get("symbol", "")).upper() == yahoo_symbol(t).upper()), None)
+            if q:
+                p = {"type": q.get("quoteType"), "sector": q.get("sector"), "industry": q.get("industry"),
+                     "name": q.get("longname") or q.get("shortname")}
+                p["group"] = _group(p["type"] or "", p["sector"] or "", p["industry"] or "", p["name"] or "")
+        except Exception:
+            p = {}
+        _profile_cache[t] = (now, p)
+        return p
+
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        return dict(zip(tickers, ex.map(one, tickers)))

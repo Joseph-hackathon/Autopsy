@@ -64,6 +64,50 @@ Every call is logged per investigation (`api_trace`: endpoint, HTTP status, cred
 
 Code: `backend/stocks/` · UI: `frontend/src/app/stocks/page.tsx`.
 
+## Stock Autopsy on Solana (CoinGecko)
+
+The same `/stocks` product now runs on Solana: switch the network in the header (or open `/stocks?net=solana`). Every step works on both networks: strategy, index, portfolio and the new **Market** step.
+
+**What it covers.** Every tokenized stock with a Solana mint listed by CoinGecko: 574 tokens across 488 stocks from two issuers, xStocks (Backed Finance) and Ondo Global Markets. Where a stock has tokens from both issuers, Autopsy holds the one with the deeper DEX liquidity.
+
+**Market (analytics).** A live read of the on-chain stock market, recomputed every few minutes:
+
+- DEX liquidity, 24h volume, issuer split and the gap between each token's DEX price and its **fair value**: the underlying stock price × the token's on-chain multiplier.
+- Findings written from the data, each with the numbers behind it: the deepest token, liquidity concentration, tokens trading above or below fair value, sectors running ahead of their stocks, stocks listed by both issuers, and issuer controls (pause switch, permanent delegate, scheduled multiplier changes).
+- A filterable, sortable table of every token, with copy and share actions.
+
+**Index on Solana.** Plain-language rules gain a fair-value limit ("within 1% of fair value"). "Only tradable" on Solana means a pool of at least $10k *and* a Jupiter quote that fills a $1,000 buy within 2% price impact, so a pool that looks deep but is thin near the price is excluded with the reason shown.
+
+**Portfolio on Solana.** Read any Solana address (read-only Token-2022 balances; holdings from both issuers of the same stock are combined) or connect Phantom or Solflare read-only. Each proposed trade shows its Jupiter price impact and opens Jupiter with the pair filled in. Autopsy never signs or moves funds. xStocks and Ondo tokens are not offered to US persons.
+
+**Research on Solana.** Each stock adds its tokens, DEX pools, issuer controls and a 30-day tracking record: the token's price at each US close against close × multiplier.
+
+### How the CoinGecko API is used
+
+| Endpoint | Used for |
+|---|---|
+| `/coins/markets?category=xstocks-ecosystem`, `ondo-tokenized-assets` | The token universe: names, icons, CoinGecko volume and market cap |
+| `/coins/list?include_platform=true` | Solana mint address of each token |
+| On-chain `/networks/solana/tokens/multi/{addresses}` | DEX price, liquidity and 24h volume for every mint, in batches of 30 |
+| On-chain `/networks/solana/tokens/{address}/pools` | The pools behind a token (DEX, pair, liquidity, volume) |
+| On-chain `/networks/solana/pools/{pool}/ohlcv/hour` | Hourly token prices for the tracking record when coin history is unavailable |
+| `/coins/{id}/market_chart` | Hourly token price history for the tracking record |
+| On-chain `/networks/base/tokens/multi/{addresses}` | Price and volume of the Base tokens in the Base market view |
+
+With `COINGECKO_API_KEY` set (Pro by default, `COINGECKO_API_PLAN=demo` for a Demo key) every token is priced on each refresh. Without a key the public endpoints are used: the most active tokens are priced first and the page states how many were covered.
+
+### How Solana is used
+
+- **Mint state over RPC** (`getMultipleAccounts`, `jsonParsed`): supply, decimals and Token-2022 extensions for every mint: the scaled UI amount multiplier (dividends and splits, including scheduled changes), pause state, permanent delegate, freeze and mint authority. Fair value uses this multiplier.
+- **Wallet reads** (`getTokenAccountsByOwner` on the Token-2022 program).
+- **Jupiter quotes** for price impact and the fill test, and swap links for execution in the user's own wallet.
+
+### Run it
+
+No extra setup is needed: the Solana views work keyless. For full coverage add to `backend/.env` (or the Vercel project of the API): `COINGECKO_API_KEY`, and optionally `COINGECKO_API_PLAN` (`pro` or `demo`), `SOLANA_RPC_URL` and `JUPITER_API_KEY`.
+
+Code: `backend/stocks/solana.py`, `coingecko.py`, `tape.py` · tests: `backend/tests/test_solana.py`.
+
 ---
 
 ## Run locally
