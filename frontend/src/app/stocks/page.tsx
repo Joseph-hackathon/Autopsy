@@ -10,6 +10,7 @@ import BottomIsland, { Icons } from "@/components/BottomIsland";
 type Net = "base" | "solana";
 type View = "strategy" | "index" | "portfolio" | "market";
 const NET_NAME: Record<Net, string> = { base: "Base", solana: "Solana" };
+const NET_ISSUERS: Record<Net, string> = { base: "Coinbase", solana: "xStocks · Ondo" };
 const EXAMPLES: Record<Net, string[]> = {
   base: [
     "A 10-stock AI and semiconductor index, max 15% per stock, keep 10% cash, exclude Intel, conservative",
@@ -254,14 +255,16 @@ export default function StockAutopsy() {
   ];
   const where = NET_NAME[net];
 
-  const netSwitch = (cls: string) => (
-    <div className={`st-net ${cls}`} role="radiogroup" aria-label="Network">
+  const marketPick = (
+    <div className="st-pick" role="radiogroup" aria-label="Market" data-compact={view !== "strategy"}>
       {(["base", "solana"] as Net[]).map(n => (
         <button key={n} type="button" role="radio" aria-checked={net === n} data-net={n} onClick={() => switchNet(n)}
-          title={net === n && live.length ? `${live.length} stocks with tokens in circulation on ${NET_NAME[n]}` : `Tokenized stocks on ${NET_NAME[n]}`}
-          aria-label={net === n && live.length ? `${NET_NAME[n]}, ${live.length} stocks with tokens in circulation` : NET_NAME[n]}>
-          <NetMark net={n} size={14} /><span className="st-net-name">{NET_NAME[n]}</span>
-          {net === n && <em>{live.length > 0 ? live.length : "—"}</em>}
+          aria-label={`${NET_NAME[n]}: ${NET_ISSUERS[n]}${net === n && live.length ? `, ${live.length} stocks` : ""}`}>
+          <span className="st-pick-mark"><NetMark net={n} size={18} /></span>
+          <span className="st-pick-text">
+            <b>{NET_NAME[n]}</b>
+            <small>{NET_ISSUERS[n]}{net === n && live.length > 0 && <span className="st-pick-count"> · <em>{live.length} stocks</em></span>}</small>
+          </span>
         </button>
       ))}
     </div>
@@ -277,7 +280,6 @@ export default function StockAutopsy() {
       </div>
       <SiteHeader active="stocks" right={
         <div className="st-head-right">
-          {netSwitch("st-net-head")}
           <button type="button" className="st-wallet" data-on={!!address} data-net={net} onClick={address ? () => open("portfolio") : connect}
             aria-label={address ? `Wallet ${address.slice(0, 6)}…${address.slice(-4)}, open portfolio` : `Connect a ${where} wallet`}>
             <NetMark net={net} size={16} />
@@ -287,15 +289,15 @@ export default function StockAutopsy() {
         </div>} />
 
       <main className="hm st flex-1 w-full max-w-[1180px] mx-auto px-4 md:px-6 relative z-10" data-net={net}>
-        <div className="st-net-page-wrap">{netSwitch("st-net-page")}</div>
         {/* Steps: one view at a time */}
         <section id="strategy" className="st-intro" data-compact={view !== "strategy"} data-view={view}>
           {(view === "strategy" || (view === "index" && !index)) && (
             <>
               <h1 className="st-title">Build your index.<br />Understand your risk.<br />Manage your portfolio.</h1>
-              <p className="st-sub">{net === "solana" ? "Tokenized stocks on Solana · xStocks and Ondo" : "Tokenized stocks on Base"}</p>
+              <p className="st-sub">Tokenized stocks, read on chain</p>
             </>
           )}
+          {marketPick}
           <div className="hm-tabs st-stepper-nav" role="tablist" aria-label="Steps">
             <Glide />
             {steps.map((st, i) => (
