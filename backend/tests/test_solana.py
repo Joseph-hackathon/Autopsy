@@ -144,3 +144,17 @@ def test_fill_check_is_cached_per_mint(monkeypatch):
     assert got["Thin"]["price_impact_pct"] > solana.FILL_MAX_IMPACT_PCT >= got["Deep"]["price_impact_pct"]
     solana.fill_check("Deep", 8)
     assert calls.count("Deep") == 1
+
+
+def test_coingecko_plan_is_detected_from_the_key(monkeypatch):
+    class R:
+        def __init__(self, code):
+            self.status_code = code
+    monkeypatch.setenv("COINGECKO_API_KEY", "CG-test")
+    monkeypatch.delenv("COINGECKO_API_PLAN", raising=False)
+    monkeypatch.setattr(coingecko, "_cache", {})
+    monkeypatch.setattr(coingecko.requests, "get", lambda url, **k: R(200 if "pro-api" not in url else 400))
+    assert coingecko.source() == "CoinGecko API (Demo)" and coingecko.keyed()
+    monkeypatch.setattr(coingecko, "_cache", {})
+    monkeypatch.setattr(coingecko.requests, "get", lambda url, **k: R(401))
+    assert coingecko.source() == "CoinGecko public API" and not coingecko.keyed()

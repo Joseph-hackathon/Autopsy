@@ -3,7 +3,7 @@ CoinGecko API client for tokenized stocks: coin categories, platform addresses, 
 
 Key handling (all optional, read from the environment, never logged):
   COINGECKO_API_KEY   a CoinGecko API key
-  COINGECKO_API_PLAN  "pro" (default when a key is set: Analyst and higher plans) or "demo"
+  COINGECKO_API_PLAN  "pro" (paid plans) or "demo"; when unset, the plan is detected from the key on first use
 With no key, the public CoinGecko API is used, and on-chain data comes from GeckoTerminal, CoinGecko's public
 on-chain API (same data and response shape as the /onchain endpoints).
 """
@@ -22,9 +22,29 @@ DEX_NAMES = {"raydium": "Raydium", "raydium-clmm": "Raydium CLMM", "raydium-cp":
 UA ={"Accept": "application/json", "User-Agent": "stock-autopsy/1.0"}
 
 
+def _detect(key: str) -> str:
+    """Which server accepts this key: "pro", "demo", or "" (neither). Checked once per process with /ping."""
+    if "detected" not in _cache:
+        found = ""
+        for plan, url, header in (("pro", "https://pro-api.coingecko.com/api/v3/ping", "x-cg-pro-api-key"),
+                                  ("demo", "https://api.coingecko.com/api/v3/ping", "x-cg-demo-api-key")):
+            try:
+                if requests.get(url, headers={**UA, header: key}, timeout=8).status_code == 200:
+                    found = plan
+                    break
+            except requests.RequestException:
+                continue
+        _cache["detected"] = found
+    return _cache["detected"]
+
+
 def _plan() -> Dict[str, Any]:
     key = (os.getenv("COINGECKO_API_KEY") or "").strip()
-    plan = (os.getenv("COINGECKO_API_PLAN") or "pro").strip().lower()
+    plan = (os.getenv("COINGECKO_API_PLAN") or "").strip().lower()
+    if key and plan not in ("pro", "demo"):
+        plan = _detect(key)
+        if not plan:  # the key is not accepted anywhere: use the public API rather than fail every call
+            key = ""
     if key and plan == "demo":
         root = "https://api.coingecko.com/api/v3"
         return {"rest": root, "onchain": root + "/onchain", "headers": {**UA, "x-cg-demo-api-key": key}, "label": "CoinGecko API (Demo)"}
@@ -89,7 +109,7 @@ def _num(v: Any) -> Optional[float]:
 
 
 def keyed() -> bool:
-    return bool((os.getenv("COINGECKO_API_KEY") or "").strip())
+    return _plan()["label"] != "CoinGecko public API"
 
 
 # The keyless on-chain API allows only a few requests a minute, so without a key only the first batches are read.
