@@ -77,13 +77,15 @@ export function SiteHeader({ active, right }: { active: "crypto" | "stocks"; rig
  * Footer for the product home pages only. One line, the note a reader needs before acting on anything here.
  * The brand is already in the header, so it is not repeated.
  */
-export function SiteFooter({ product }: { product: "crypto" | "stocks" }) {
+export function SiteFooter({ product, network = "base" }: { product: "crypto" | "stocks"; network?: "base" | "solana" }) {
   return (
     <footer className="site-foot">
       <p>
         {product === "crypto"
           ? "Market data from CoinMarketCap. Forensic analysis, not investment advice."
-          : "Tokenized stocks on Base, for eligible persons outside the US. Not investment advice."}
+          : network === "solana"
+            ? "Tokenized stocks on Solana (xStocks, Ondo), for eligible persons outside the US. Market data from CoinGecko. Not investment advice."
+            : "Tokenized stocks on Base, for eligible persons outside the US. Not investment advice."}
       </p>
     </footer>
   );
