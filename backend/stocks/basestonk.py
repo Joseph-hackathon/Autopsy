@@ -13,6 +13,7 @@ import time
 from typing import Any, Dict, Optional
 
 import requests
+from .redact import clean
 
 API = "https://api.basestonk.io/api/launchpad"
 SITE = "https://basestonk.io"
@@ -54,7 +55,7 @@ def markets() -> Dict[str, Any]:
     try:
         body = _get("/pairs/base", ttl=120)
     except Exception as e:
-        return {"markets": {}, "error": f"BaseStonk API unavailable: {str(e)[:100]}", "at": None}
+        return {"markets": {}, "error": f"BaseStonk API unavailable: {clean(e, 100)}", "at": None}
     out: Dict[str, Dict[str, Any]] = {}
     for row in body.get("rows") or []:
         addr = str(row.get("address") or "").lower()

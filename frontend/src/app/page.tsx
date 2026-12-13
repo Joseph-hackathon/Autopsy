@@ -1,5 +1,6 @@
 "use client";
 
+import { getJSON } from "@/lib/getJSON";
 import { useState, useEffect, useRef } from "react";
 import ReportModal from "@/components/ReportModal";
 import Image from "next/image";
@@ -68,8 +69,8 @@ export default function Home() {
   const owner = useOwnerId();
 
   useEffect(() => {
-    fetch("/api/overview").then(r => r.ok ? r.json() : null).then(setOverview).catch(() => setOverview(null)).finally(() => setOverviewReady(true));
-    fetch("/api/cases").then(r => r.ok ? r.json() : null).then(d => {
+    getJSON("/api/overview").then(setOverview).finally(() => setOverviewReady(true));
+    getJSON("/api/cases").then(d => {
       if (d?.cases) setCases(Object.fromEntries(d.cases.filter((c: any) => c.latest).map((c: any) => [c.symbol, c.latest])));
     }).catch(() => null).finally(() => setCasesReady(true));
   }, [result]);

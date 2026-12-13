@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from . import basestonk, coingecko, index_builder, market_data, portfolio, research, solana, strategy, tape
 from .universe import SECTORS, fetch_tokens
+from .redact import clean
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
 NETWORKS = strategy.NETWORKS
@@ -45,7 +46,7 @@ def _tokens(net: str) -> List[Dict[str, Any]]:
         return solana.stocks() if net == "solana" else fetch_tokens()
     except Exception as e:
         src = "CoinGecko / Solana RPC" if net == "solana" else "Coinbase Tokenized Stocks API"
-        raise HTTPException(status_code=502, detail=f"{src} unavailable: {str(e)[:120]}")
+        raise HTTPException(status_code=502, detail=f"{src} unavailable: {clean(e)}")
 
 
 def _find(net: str, ticker: str) -> Dict[str, Any]:
@@ -88,7 +89,7 @@ def market(network: Optional[str] = None):
     try:
         return tape.solana_market() if net == "solana" else tape.base_market()
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Market data unavailable: {str(e)[:120]}")
+        raise HTTPException(status_code=502, detail=f"Market data unavailable: {clean(e)}")
 
 
 @router.get("/quote/{ticker}")
@@ -181,7 +182,7 @@ def build(req: BuildRequest):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Market data unavailable: {str(e)[:120]}")
+        raise HTTPException(status_code=502, detail=f"Market data unavailable: {clean(e)}")
     if "error" in out:
         raise HTTPException(status_code=400, detail=out["error"])
     return out
@@ -197,9 +198,9 @@ def analyze_portfolio(req: PortfolioRequest):
         try:
             wallet = solana.wallet_balances(req.address) if net == "solana" else portfolio.wallet_balances(req.address)
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=clean(e))
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"{where} RPC unavailable: {str(e)[:120]}")
+            raise HTTPException(status_code=502, detail=f"{where} RPC unavailable: {clean(e)}")
         for k, v in wallet["balances"].items():
             holdings[k] = holdings.get(k, 0) + v
     known = {t["ticker"] for t in _tokens(net)}

@@ -23,6 +23,7 @@ import requests
 
 from . import coingecko, market_data
 from .universe import SECTOR_OF
+from .redact import clean
 
 ISSUERS = {
     "xstocks": {"name": "xStocks", "by": "Backed Finance", "category": "xstocks-ecosystem", "suffix": "x",
@@ -66,7 +67,7 @@ def _rpc(method: str, params: list) -> Any:
             except Exception as e:  # network error: try again, then the next endpoint
                 last = e
                 time.sleep(0.5)
-    raise RuntimeError(f"Solana RPC unavailable: {last}")
+    raise RuntimeError(f"Solana RPC unavailable: {clean(last)}")
 
 
 def _ext(extensions: list, name: str) -> Dict[str, Any]:
@@ -224,11 +225,11 @@ def _load_tokens() -> Dict[str, Any]:
         try:
             chain = f_chain.result()
         except Exception as e:
-            errors.append(f"CoinGecko on-chain data unavailable: {str(e)[:80]}")
+            errors.append(f"CoinGecko on-chain data unavailable: {clean(e, 80)}")
         try:
             state = f_state.result()
         except Exception as e:
-            errors.append(str(e)[:120])
+            errors.append(clean(e))
         quotes = f_quotes.result()
     sectors = sector_of(sorted({r["ticker"] for r in rows}))
 
@@ -347,7 +348,7 @@ def jupiter_quote(action: str, mint: str, decimals: Optional[int], usd: float, u
         if r.status_code != 200 or "outAmount" not in q:
             return {"available": False, "swap_url": link, "error": str(q.get("error") or q.get("errorCode") or r.status_code)[:120]}
     except Exception as e:
-        return {"available": False, "swap_url": link, "error": str(e)[:120]}
+        return {"available": False, "swap_url": link, "error": clean(e)}
     out = int(q["outAmount"])
     if buy:
         got = out / 10 ** decimals
