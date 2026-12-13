@@ -1,5 +1,6 @@
 "use client";
 
+import { getJSON, postJSON } from "@/lib/getJSON";
 import { useEffect, useMemo, useState } from "react";
 import BackgroundEffects from "@/components/BackgroundEffects";
 import { LineChart, SiteFooter, SiteHeader, fmtPct, fmtTime, fmtUsd } from "@/components/v3/ui";
@@ -26,12 +27,7 @@ const EXAMPLES: Record<Net, string[]> = {
 const EXAMPLE_LABELS = ["AI & semiconductors", "Defensive staples", "Aggressive growth"];
 const INDEX_KEY: Record<Net, string> = { base: "stock_autopsy_index", solana: "stock_autopsy_index_solana" };
 
-async function post(url: string, body: any) {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.detail || `Request failed (${r.status})`);
-  return d;
-}
+const post = (url: string, body: any) => postJSON(url, body);
 
 function parseHoldings(text: string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -105,10 +101,21 @@ export default function StockAutopsy() {
     try { const saved = localStorage.getItem(INDEX_KEY[net]); restored = saved ? JSON.parse(saved) : null; } catch { restored = null; }
     setIndex(restored); setRules(restored?.constraints || null);
     /* eslint-enable react-hooks/set-state-in-effect */
-    fetch(`/api/stocks/universe?network=${net}`).then(r => (r.ok ? r.json() : null)).then(d => alive && setUniverse(d)).catch(() => null);
-    fetch(`/api/stocks/market?network=${net}`).then(r => (r.ok ? r.json() : null)).then(d => alive && setMkt(d || { error: true })).catch(() => alive && setMkt({ error: true }));
+    getJSON(`/api/stocks/universe?network=${net}`).then(d => alive && setUniverse(d));
+    getJSON(`/api/stocks/market?network=${net}`).then(d => alive && setMkt(d || { error: true }));
     return () => { alive = false; };
   }, [net, netReady]);
+
+  // after a failed load (weak connection), fetch again on request, and on its own when the device comes back online
+  const reload = () => {
+    if (!universe) getJSON(`/api/stocks/universe?network=${net}`).then(d => d && setUniverse(d));
+    if (!mkt || mkt.error) { setMkt(null); getJSON(`/api/stocks/market?network=${net}`).then(d => setMkt(d || { error: true })); }
+  };
+  useEffect(() => {
+    const on = () => reload();
+    window.addEventListener("online", on);
+    return () => window.removeEventListener("online", on);
+  });
 
   const live = useMemo(() => (universe?.tokens || []).filter((t: any) => t.total_supply > 0), [universe]);
   const go = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
@@ -168,7 +175,7 @@ export default function StockAutopsy() {
   };
   const openResearch = async (ticker: string) => {
     setResearchFor(ticker); setResearch(null);
-    const r = await fetch(`/api/stocks/research/${encodeURIComponent(ticker)}?network=${net}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    const r = await getJSON(`/api/stocks/research/${encodeURIComponent(ticker)}?network=${net}`);
     setResearch(r || { error: true });
   };
   const connect = async () => {
@@ -372,7 +379,7 @@ export default function StockAutopsy() {
         </section>
 
         {/* Market: the on-chain stock market, read live */}
-        {view === "market" && <MarketView m={mkt} net={net} onResearch={openResearch} />}
+        {view === "market" && <MarketView m={mkt} net={net} onResearch={openResearch} onRetry={reload} />}
 
         {/* Index */}
         {view === "index" && index && (
@@ -647,7 +654,7 @@ function PriceChart({ ticker, net }: { ticker: string; net: Net }) {
     let alive = true, timer = 0;
     const live = rng === "1D" || rng === "1W";
     const load = async () => {
-      const r = await fetch(`/api/stocks/chart/${encodeURIComponent(ticker)}?range=${rng}&network=${net}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const r = await getJSON(`/api/stocks/chart/${encodeURIComponent(ticker)}?range=${rng}&network=${net}`);
       if (!alive) return;
       if (r) { setC(r); setFailed(false); } else setFailed(true);
       if (live) timer = window.setTimeout(tick, r?.market_open ? 30000 : 300000);
@@ -813,7 +820,7 @@ function MarketTeaser({ m, net, onOpen }: { m: any; net: Net; onOpen: () => void
 const SORTS = { liquidity: "Liquidity", gap: "Gap to fair value", volume: "24h volume" } as const;
 
 /** The on-chain stock market: where liquidity sits, how far prices drift from the stocks, what issuers can do, in plain words. */
-function MarketView({ m, net, onResearch }: { m: any; net: Net; onResearch: (ticker: string) => void }) {
+function MarketView({ m, net, onResearch, onRetry }: { m: any; net: Net; onResearch: (ticker: string) => void; onRetry: () => void }) {
   const [issuer, setIssuer] = useState("all");
   const [sort, setSort] = useState<keyof typeof SORTS>("liquidity");
   const [onlyLive, setOnlyLive] = useState(true);
@@ -821,7 +828,8 @@ function MarketView({ m, net, onResearch }: { m: any; net: Net; onResearch: (tic
   const [copied, setCopied] = useState("");
   const where = NET_NAME[net];
   if (!m) return <section className="st-section"><div className="st-sheet-wait"><span className="hdr-spin" aria-hidden="true" />Reading the {where} market</div></section>;
-  if (m.error) return <section className="st-section"><div className="hm-card hm-blank"><p>Market data is unavailable right now. Try again in a minute.</p></div></section>;
+  if (m.error) return <section className="st-section"><div className="hm-card hm-blank"><p>Market data didn&apos;t load. This is usually the connection.</p>
+    <button type="button" className="hm-btn-ghost" style={{ marginTop: 14 }} onClick={onRetry}>Try again</button></div></section>;
 
   const t = m.totals;
   const rows = (m.rows as any[]).filter(r => (issuer === "all" || r.issuer === issuer) && (!onlyLive || r.has_dex_market));

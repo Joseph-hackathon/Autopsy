@@ -158,3 +158,23 @@ def test_coingecko_plan_is_detected_from_the_key(monkeypatch):
     monkeypatch.setattr(coingecko, "_cache", {})
     monkeypatch.setattr(coingecko.requests, "get", lambda url, **k: R(401))
     assert coingecko.source() == "CoinGecko public API" and not coingecko.keyed()
+
+
+def test_errors_never_carry_secrets(monkeypatch):
+    from stocks.redact import clean
+    monkeypatch.setenv("SOLANA_RPC_URL", "https://mainnet.helius-rpc.com/?api-key=abcd1234secret")
+    monkeypatch.setenv("COINGECKO_API_KEY", "CG-supersecretvalue")
+    e = RuntimeError("HTTPSConnectionPool(host='x'): url: /?api-key=abcd1234secret failed; header CG-supersecretvalue")
+    out = clean(e, 500)
+    assert "abcd1234secret" not in out and "CG-supersecretvalue" not in out and "***" in out
+    assert clean("GET https://h/p?token=zzz&x=1") == "GET https://h/p?token=***&x=1"
+
+
+def test_public_reads_are_cached_and_private_routes_are_not():
+    from fastapi.testclient import TestClient
+    from main import app
+    c = TestClient(app)
+    r = c.get("/api/health")
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+    r = c.get("/api/stocks/universe?network=nope")
+    assert "s-maxage" not in r.headers.get("cache-control", "")  # errors are never cached

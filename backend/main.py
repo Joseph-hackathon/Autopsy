@@ -26,6 +26,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Public, read-only data is cached at the CDN for two minutes and then served stale while it refreshes, so a visitor
+# never waits on a cold function or a slow upstream source. Per-user routes (watchlists, monitors, POSTs) are never cached.
+CACHEABLE = ("/api/stocks/universe", "/api/stocks/market", "/api/stocks/quote", "/api/stocks/chart", "/api/stocks/research",
+             "/api/overview", "/api/cases")
+
+
+@app.middleware("http")
+async def edge_cache_and_headers(request, call_next):
+    response = await call_next(request)
+    if request.method == "GET" and response.status_code == 200 and request.url.path.startswith(CACHEABLE):
+        response.headers["Cache-Control"] = "public, max-age=0, s-maxage=120, stale-while-revalidate=900"
+    elif "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 OWNER_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
@@ -68,7 +86,7 @@ def health():
         counts = storage.counts()
         storage_ok = True
     except Exception as e:
-        counts, storage_ok = {"error": str(e)[:120]}, False
+        counts, storage_ok = {"error": clean(e)}, False
     return {
         "status": "ok",
         "version": "3.0",
@@ -181,5 +199,6 @@ def monitor_cron(authorization: Optional[str] = Header(None)):
 
 # ---------------- Stock Autopsy (Base) ----------------
 from stocks.api import router as stocks_router  # noqa: E402
+from stocks.redact import clean  # noqa: E402
 
 app.include_router(stocks_router)
