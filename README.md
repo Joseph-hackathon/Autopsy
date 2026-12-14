@@ -4,14 +4,15 @@
 
 Autopsy is a deterministic, multi-source pipeline that investigates failing and distressed digital assets. 3.0 turns it from a point-in-time diagnosis into **continuous forensic intelligence**: it separates market-wide stress from project-specific decay, tracks DEX liquidity over time, and rebuilds a time-ordered, source-linked evidence chain.
 
-The same engine also powers **Stock Autopsy**, a custom-index and portfolio tool for Coinbase tokenized stocks on Base (`/stocks`).
+The same engine also powers **Stock Autopsy**, a custom-index, portfolio and market-analytics tool for tokenized stocks on **Base** and **Solana** (`/stocks`).
 
 | | |
 |---|---|
-| **Live demo** | https://autopsy-web-xi.vercel.app (crypto) · https://autopsy-web-xi.vercel.app/stocks (Base) |
+| **Live demo** | https://autopsy-web-xi.vercel.app (crypto) · https://autopsy-web-xi.vercel.app/stocks (Base) · https://autopsy-web-xi.vercel.app/stocks?net=solana (Solana) |
 | **API** | https://autopsy-api.vercel.app · same origin: `/api/investigate`, `/api/report`, `/api/overview`, `/api/watchlist`, `/api/monitor/*`, `/api/stocks/*`, `/api/health` |
 | **Stack** | Next.js 16 · FastAPI (Python) · SQLAlchemy (Postgres or SQLite) · Vercel |
-| **Data** | CoinMarketCap Pro API · DexScreener · GoPlus Security · DefiLlama · Coinbase Tokenized Stocks API · Base RPC |
+| **Data: crypto forensics** | CoinMarketCap Pro API · DexScreener · GoPlus Security · DefiLlama |
+| **Data: Stock Autopsy** | Coinbase Tokenized Stocks API · BaseStonk · Base RPC (Base) · CoinGecko + GeckoTerminal on-chain · Solana RPC · Jupiter (Solana) |
 
 ---
 
@@ -58,15 +59,17 @@ Every call is logged per investigation (`api_trace`: endpoint, HTTP status, cred
 
 `/stocks`: build your own index from the tokenized stocks live on Base, understand its risk, manage the portfolio.
 
-1. **Strategy in plain language** ("10-stock AI and semiconductor index, max 15% per stock, keep 10% cash, exclude Intel, conservative") → validated constraints: holdings, stock/sector caps, cash reserve, weighting, risk profile, include/exclude sectors, tickers and themes. Deterministic parser; OpenAI fills gaps when configured, re-validated against the same bounds.
-2. **Index construction**: universe and contracts from the Coinbase Tokenized Stocks API; eligibility screen with a reason for every excluded token; momentum / quality / low-vol factor scores by risk profile; equal, inverse-volatility or score weighting with iterative stock and sector caps; validation report; risk (volatility, beta vs SPY, HHI); in-sample backtest vs SPY (labelled with its biases); per-holding forensic flags (distressed, falling knife, high volatility, deep drawdown).
-3. **Portfolio**: read holdings from any Base address (read-only `balanceOf` across every tokenized-stock contract via JSON-RPC batch) or enter them manually; exposure, risk, drift vs the index, and a rebalancing plan. Connecting a browser wallet asks it to switch to Base (chain 8453). Each proposed trade is approved by the user, links to its token contract on BaseScan, and exports as CSV with contract addresses for execution with the user's tokenized-stock provider. Autopsy never signs or executes trades. Coinbase tokenized stocks are available only to eligible persons outside the US.
+Pick the market (**Base** or **Solana**) at the top of the page, above the steps. Each network and step has its own address (`?net=solana&step=market`), so links can be shared and Back / Forward work.
 
-Code: `backend/stocks/` · UI: `frontend/src/app/stocks/page.tsx`.
+1. **Strategy in plain language** ("10-stock AI and semiconductor index, max 15% per stock, keep 10% cash, exclude Intel, conservative") → validated constraints: holdings, stock/sector caps, cash reserve, weighting, risk profile, include/exclude sectors, tickers and themes. Deterministic parser; OpenAI fills gaps when configured, re-validated against the same bounds.
+2. **Index construction**: universe and contracts from the Coinbase Tokenized Stocks API; eligibility screen with a reason for every excluded token; momentum / quality / low-vol factor scores by risk profile; equal, inverse-volatility or score weighting with iterative stock and sector caps; validation report; risk (volatility, beta vs SPY, HHI); in-sample backtest vs SPY (labelled with its biases); per-holding forensic flags (distressed, falling knife, high volatility, deep drawdown). On-chain depth on Base comes from the BaseStonk public API (Chainlink-priced pairs and pool liquidity; read-only, no key), so the index can tell which stocks actually trade on chain.
+3. **Portfolio**: read holdings from any Base address (read-only `balanceOf` across every tokenized-stock contract via JSON-RPC batch) or enter them manually; exposure, risk, drift vs the index, and a rebalancing plan. Connecting a browser wallet asks it to switch to Base (chain 8453). Each proposed trade is approved by the user, links to its token contract on BaseScan, and exports as CSV with contract addresses for execution with the user's tokenized-stock provider. Where Bankr trades the token on Base, the plan also gives a ready-to-paste instruction for the user's own Bankr agent. Autopsy never signs or executes trades. Coinbase tokenized stocks are available only to eligible persons outside the US.
+
+Code: `backend/stocks/` (`basestonk.py` for Base on-chain markets) · UI: `frontend/src/app/stocks/page.tsx`.
 
 ## Stock Autopsy on Solana (CoinGecko)
 
-The same `/stocks` product now runs on Solana: switch the network in the header (or open `/stocks?net=solana`). Every step works on both networks: strategy, index, portfolio and the new **Market** step.
+The same `/stocks` product now runs on Solana: choose **Solana** in the market picker above the steps (or open `/stocks?net=solana`). Every step works on both networks: strategy, index, portfolio and the new **Market** step.
 
 **What it covers.** Every tokenized stock with a Solana mint listed by CoinGecko: 574 tokens across 488 stocks from two issuers, xStocks (Backed Finance) and Ondo Global Markets. Where a stock has tokens from both issuers, Autopsy holds the one with the deeper DEX liquidity.
 
@@ -84,6 +87,8 @@ The same `/stocks` product now runs on Solana: switch the network in the header 
 
 ### How the CoinGecko API is used
 
+CoinGecko powers Stock Autopsy only. The crypto forensic engine (investigations, organ scores, contagion, liquidity tracking, failure graph, monitoring) runs on CoinMarketCap, DexScreener, GoPlus and DefiLlama and makes no CoinGecko calls.
+
 | Endpoint | Used for |
 |---|---|
 | `/coins/markets?category=xstocks-ecosystem`, `ondo-tokenized-assets` | The token universe: names, icons, CoinGecko volume and market cap |
@@ -94,7 +99,7 @@ The same `/stocks` product now runs on Solana: switch the network in the header 
 | `/coins/{id}/market_chart` | Hourly token price history for the tracking record |
 | On-chain `/networks/base/tokens/multi/{addresses}` | Price and volume of the Base tokens in the Base market view |
 
-With `COINGECKO_API_KEY` set (Pro by default, `COINGECKO_API_PLAN=demo` for a Demo key) every token is priced on each refresh. Without a key the public endpoints are used: the most active tokens are priced first and the page states how many were covered.
+With `COINGECKO_API_KEY` set the plan is detected from the key (Pro or Demo; force it with `COINGECKO_API_PLAN=pro|demo`) and every token is priced on each refresh. Without a key the public endpoints are used: the most active tokens are priced first and the page states how many were covered.
 
 ### How Solana is used
 
@@ -134,13 +139,22 @@ Without `DATABASE_URL` the API stores snapshots in a local SQLite file (`backend
 
 ---
 
+## Reliability and security
+
+- **Edge caching.** Public read endpoints (`/api/stocks/universe`, `market`, `quote`, `chart`, `research`, `/api/overview`, `/api/cases`) are cached at the CDN for 2 minutes and served stale for up to 15 minutes while they refresh, so a visitor never waits on a cold function or a slow upstream. Per-user routes (watchlists, monitors, every POST) are `no-store`.
+- **Weak connections.** The web app's data loads (`frontend/src/lib/getJSON.ts`) have a time limit and retry network errors, timeouts, rate limits and 5xx with backoff. A failed Market load offers **Try again** and retries on its own when the device comes back online.
+- **No secrets in errors.** Error text sent to clients is scrubbed of API keys and key-like URL parameters (`backend/stocks/redact.py`). `/api/health` reports only whether each key is set.
+- **Headers.** The API sets `nosniff` and `no-referrer`; every page adds `X-Frame-Options`, a referrer policy and a Permissions-Policy that turns off camera, microphone, location and payment.
+
+---
+
 ## Deploy (Vercel only)
 
 Two Vercel projects from this repo:
 
 | Project | Root directory | Environment variables |
 |---|---|---|
-| `autopsy-api` | `backend` | `CMC_API_KEY`, `OPENAI_API_KEY`, `DATABASE_URL` (Postgres, e.g. Neon from the Vercel Marketplace), `CRON_SECRET` |
+| `autopsy-api` | `backend` | `CMC_API_KEY`, `OPENAI_API_KEY`, `DATABASE_URL` (Postgres, e.g. Neon from the Vercel Marketplace), `CRON_SECRET`; optional for Stock Autopsy: `COINGECKO_API_KEY`, `COINGECKO_API_PLAN`, `BASE_RPC_URL`, `SOLANA_RPC_URL`, `JUPITER_API_KEY` |
 | `autopsy-web` | `frontend` | `API_URL` = the `autopsy-api` production URL (https://autopsy-api.vercel.app) |
 
 - Vercel detects the FastAPI `app` in `backend/main.py`.
@@ -163,7 +177,13 @@ Next.js (frontend)  ──/api/*──▶  FastAPI (backend)
                                    ├─ monitoring.py         watchlists, scheduled snapshots, events
                                    ├─ doctor_agent.py       citation-checked AI investigator
                                    ├─ storage.py            snapshots, investigations, watchlists, events
-                                   └─ stocks/               Stock Autopsy (Base)
+                                   └─ stocks/               Stock Autopsy
+                                        ├─ index_builder.py, strategy.py, portfolio.py   index, rules, rebalancing
+                                        ├─ basestonk.py        Base on-chain markets + Bankr handoff
+                                        ├─ coingecko.py        CoinGecko / GeckoTerminal client
+                                        ├─ solana.py           mints, Token-2022 state, wallets, Jupiter
+                                        ├─ tape.py             Market step analytics (Base + Solana)
+                                        └─ redact.py           strips keys from error text
 ```
 
 ## Known limitations
@@ -174,6 +194,7 @@ Next.js (frontend)  ──/api/*──▶  FastAPI (backend)
 - On-chain transaction counts are estimates (no explorer API yet) and are excluded from scoring.
 - Sector tags for tokenized stocks are a static, Autopsy-maintained map; new listings default to "Other".
 - The Stock Autopsy backtest is in-sample and illustrative.
+- Without a CoinGecko key, only the most active Solana stock tokens are priced on each refresh; the Market step states the coverage.
 
 ## Team
 
